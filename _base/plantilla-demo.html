@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plantilla de demo</title>
+  <!-- Metadatos que lee el panel común (_base/demo.js) -->
+  <meta name="demo:titulo" content="Plantilla de demo">
+  <meta name="demo:descripcion" content="Esqueleto que copia cada demo nueva: el efecto ocupa la página y el panel común va en una esquina.">
+  <meta name="demo:tecnica" content="HTML + CSS">
+  <meta name="demo:soporte" content="Todos los navegadores actuales">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <style>
+    /* El CSS del efecto va aquí, autocontenido y copiable. */
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      display: grid; place-items: center;
+      background: oklch(0.24 0.06 265);
+      color: oklch(0.97 0.01 90);
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    .demo { font-size: clamp(32px, 8vw, 96px); font-weight: 700; letter-spacing: -0.02em; }
+    @media (prefers-reduced-motion: reduce) {
+      /* versión tranquila del efecto */
+    }
+  </style>
+</head>
+<body>
+  <main class="demo">Plantilla</main>
+  <script type="module">
+    // El JavaScript del efecto va aquí (si hace falta).
+    // Librerías: import desde un CDN con versión exacta, por ejemplo
+    // import { gsap } from 'https://cdn.jsdelivr.net/npm/gsap@3.15.1/+esm';
+  </script>
+</body>
+</html>

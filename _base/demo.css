@@ -1,0 +1,75 @@
+/* Panel común de las demos de la galería.
+   Todo va con el prefijo g- para no chocar con el CSS de cada efecto. */
+.g-panel, .g-panel *, .g-code, .g-code * { box-sizing: border-box; }
+
+.g-panel {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 2147483000;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px 12px;
+  border-radius: 12px;
+  background: oklch(0.21 0.025 255 / 0.9);
+  color: oklch(0.96 0.01 85);
+  border: 1px solid oklch(1 0 0 / 0.14);
+  box-shadow: 0 10px 30px oklch(0 0 0 / 0.28);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.g-panel[hidden] { display: none; }
+.g-panel a { color: inherit; }
+.g-back { font-size: 13px; opacity: 0.75; text-decoration: none; }
+.g-back:hover, .g-back:focus-visible { opacity: 1; text-decoration: underline; }
+/* Es un <h1>: se blindan las propiedades que el CSS de cada demo pone a h1 (familia, max-width, sombra). */
+.g-title { margin: 6px 0 4px; font-family: inherit; font-size: 19px; line-height: 1.15; font-weight: 650; letter-spacing: -0.01em; max-width: none; text-shadow: none; }
+.g-desc { margin: 0 0 8px; opacity: 0.88; }
+.g-meta { margin: 0 0 10px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+.g-meta dt { opacity: 0.6; }
+.g-meta dd { margin: 0; }
+.g-note { margin: 0 0 10px; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: oklch(0.75 0.12 85 / 0.18); }
+.g-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.g-btn {
+  appearance: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 7px 12px; min-height: 34px; border-radius: 8px;
+  color: inherit; background: oklch(1 0 0 / 0.1);
+  border: 1px solid oklch(1 0 0 / 0.2);
+}
+.g-btn:hover { background: oklch(1 0 0 / 0.18); }
+.g-btn:focus-visible { outline: 2px solid oklch(0.85 0.13 85); outline-offset: 2px; }
+
+.g-pill {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 2147483000;
+  width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center;
+  font: 600 16px/1 Georgia, "Times New Roman", serif; font-style: italic;
+  color: oklch(0.96 0.01 85);
+  background: oklch(0.21 0.025 255 / 0.9);
+  border: 1px solid oklch(1 0 0 / 0.2);
+  cursor: pointer;
+}
+.g-pill[hidden] { display: none; }
+.g-pill:focus-visible { outline: 2px solid oklch(0.85 0.13 85); outline-offset: 2px; }
+
+.g-code {
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0; border: 1px solid oklch(1 0 0 / 0.14); border-radius: 12px;
+  background: oklch(0.18 0.02 255); color: oklch(0.94 0.01 85);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+.g-code::backdrop { background: oklch(0 0 0 / 0.55); }
+.g-code header { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid oklch(1 0 0 / 0.12); }
+.g-code header p { margin: 0; font-size: 13px; opacity: 0.75; overflow-wrap: anywhere; }
+.g-code pre {
+  margin: 0; padding: 14px 16px; overflow: auto; max-height: calc(100vh - 140px);
+  font: 13px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace;
+  white-space: pre; tab-size: 2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .g-panel { transition: opacity 0.2s ease; }
+}

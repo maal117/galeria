@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vídeo con scroll · Un viaje de escala</title>
+  <meta name="demo:titulo" content="Vídeo con scroll (currentTime)">
+  <meta name="demo:descripcion" content="La misma historia que la demo 20, pero moviendo video.currentTime de un MP4 H.264 todo-intra (140 fotogramas clave, 5 MB). El vídeo se descarga entero como Blob con progreso real, así se puede buscar aunque el servidor no acepte peticiones Range.">
+  <meta name="demo:tecnica" content="&lt;video muted playsinline&gt; + fetch/Blob, currentTime con búsquedas agrupadas, requestVideoFrameCallback (o evento seeked), position: sticky, scroll nativo + requestAnimationFrame">
+  <meta name="demo:soporte" content="requestVideoFrameCallback: Chrome 83+, Safari 15.4+, Firefox 132+; sin él se usa el evento seeked. Si el vídeo no se puede reproducir, queda el póster y un aviso.">
+  <link rel="preload" as="image" href="../medios/secuencia-demo/poster.webp" fetchpriority="high">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <script>
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('animado');
+  </script>
+  <style>
+    :root {
+      --noche: oklch(0.13 0.008 70);
+      --marfil: oklch(0.95 0.018 85);
+      --marfil-2: oklch(0.95 0.018 85 / 0.72);
+      --linea: oklch(0.95 0.018 85 / 0.18);
+      --oro: oklch(0.8 0.07 80);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--noche); }
+    body { margin: 0; color: var(--marfil); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-underline-offset: 0.2em; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--oro); outline-offset: 3px; border-radius: 2px; }
+
+    .saltar { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 8px 12px; background: var(--marfil); color: var(--noche); border-radius: 6px; text-decoration: none; font-weight: 600; }
+    .saltar:focus-visible { top: 16px; }
+
+    .escena { position: relative; }
+    .animado .escena { height: 620vh; }
+    .lienzo { position: relative; overflow: hidden; background: var(--noche); }
+    .animado .lienzo { position: sticky; top: 0; height: 100vh; height: 100svh; }
+    .poster, video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
+    video { opacity: 0; transition: opacity 0.6s ease; }
+    video.listo { opacity: 1; }
+    .velo { position: absolute; inset: 0; pointer-events: none;
+      background:
+        linear-gradient(to top, oklch(0.1 0.01 70 / 0.88), oklch(0.1 0.01 70 / 0.5) 30%, transparent 60%),
+        linear-gradient(to bottom, oklch(0.1 0.01 70 / 0.55), transparent 22%); }
+    .velo::after { content: ""; position: absolute; inset: 0; opacity: 0.07; mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"); }
+
+    .cabecera { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+      padding: max(20px, env(safe-area-inset-top)) clamp(20px, 4vw, 48px) 0; font: 12px/1.4 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--marfil-2); }
+    .cabecera .marca { font: italic 22px/1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--marfil); }
+    .aumento { font-family: var(--mono); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .aumento b { font-weight: 400; color: var(--marfil); display: inline-block; min-width: 7ch; text-align: right; }
+
+    .capitulos { list-style: none; margin: 0; padding: 0; text-shadow: 0 1px 18px oklch(0.1 0.01 70 / 0.7); }
+    .animado .capitulos { position: absolute; right: clamp(20px, 6vw, 96px); bottom: clamp(72px, 13vh, 140px); width: min(30rem, calc(100% - 40px)); }
+    .animado .capitulo { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; will-change: opacity, transform; }
+    .num { display: block; margin-bottom: 14px; font: 12px/1 var(--mono); letter-spacing: 0.16em; color: oklch(0.88 0.07 82); }
+    .capitulo h2 { margin: 0 0 12px; font: 400 clamp(38px, 6.2vw, 76px)/0.98 var(--serif); letter-spacing: -0.015em; text-wrap: balance; }
+    .capitulo h2 em { font-style: italic; color: var(--oro); }
+    .capitulo p { margin: 0; max-width: 34ch; color: var(--marfil-2); text-wrap: pretty; }
+
+    .pista { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; font: 11px/1 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: var(--marfil-2); display: none; }
+    .animado .pista { display: block; }
+    .pista::after { content: ""; display: block; width: 1px; height: 28px; margin: 10px auto 0; background: linear-gradient(var(--marfil-2), transparent); }
+
+    .regla, .carga-barra { position: absolute; left: 0; right: 0; height: 1px; background: var(--linea); display: none; }
+    .regla { bottom: 0; }
+    .regla i, .carga-barra i { position: absolute; inset: 0; background: var(--marfil); transform-origin: 0 50%; transform: scaleX(0); }
+    .animado .regla { display: block; }
+    .carga { position: absolute; inset: 0 0 auto 0; display: none; transition: opacity 0.8s ease 0.3s; }
+    .animado .carga { display: block; }
+    .animado .carga .carga-barra { display: block; top: 0; }
+    .carga-texto { position: absolute; top: 64px; left: 50%; translate: -50% 0; font: 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--marfil-2); white-space: nowrap; }
+    .carga.hecho { opacity: 0; }
+
+    /* Aviso de respaldo: aparece solo si el vídeo no se puede usar */
+    .aviso { position: absolute; left: 50%; top: 96px; translate: -50% 0; width: min(34rem, calc(100% - 40px)); padding: 12px 16px;
+      border: 1px solid var(--linea); border-radius: 10px; background: oklch(0.13 0.008 70 / 0.82); backdrop-filter: blur(8px);
+      font-size: 14px; color: var(--marfil-2); }
+    .aviso[hidden] { display: none; }
+    .aviso strong { color: var(--marfil); }
+
+    .cierre { padding: clamp(80px, 16vh, 160px) clamp(20px, 6vw, 96px) 140px; border-top: 1px solid var(--linea); }
+    .cierre h2 { margin: 0 0 20px; font: 400 clamp(34px, 5vw, 60px)/1 var(--serif); }
+    .cierre ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 28px 40px; max-width: 64rem; counter-reset: c; }
+    .cierre li { counter-increment: c; color: var(--marfil-2); font-size: 15px; }
+    .cierre li::before { content: "0" counter(c); display: block; font: 12px/1 var(--mono); color: var(--oro); letter-spacing: 0.16em; margin-bottom: 10px; }
+    .cierre li strong { color: var(--marfil); font-weight: 600; }
+    .cierre .sig { margin-top: 48px; }
+    code { font: 0.9em var(--mono); }
+
+    html:not(.animado) .lienzo { overflow: visible; }
+    html:not(.animado) .poster { position: relative; height: 72vh; min-height: 360px; }
+    html:not(.animado) .velo { bottom: auto; height: max(72vh, 360px); }
+    html:not(.animado) video, html:not(.animado) .aumento { display: none; }
+    html:not(.animado) .capitulos { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 40px; padding: 64px clamp(20px, 6vw, 96px) 24px; }
+    html:not(.animado) .capitulo h2 { font-size: clamp(32px, 4vw, 44px); }
+
+    @media (max-width: 640px) {
+      .animado .capitulos { left: 20px; right: 20px; width: auto; bottom: 84px; }
+      .cabecera { letter-spacing: 0.1em; }
+      .cabecera .etiqueta { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="saltar" href="#cierre">Saltar el recorrido</a>
+  <main>
+    <section class="escena" id="escena" aria-label="Recorrido guiado: un viaje de escala, versión vídeo">
+      <div class="lienzo">
+        <img class="poster" src="../medios/secuencia-demo/poster.webp" width="1280" height="720"
+             alt="Conjunto de Mandelbrot en tonos sepia sobre fondo oscuro: una forma de corazón con bordes de filigrana.">
+        <video id="video" muted playsinline preload="none" disablepictureinpicture disableremoteplayback
+               aria-hidden="true" tabindex="-1"></video>
+        <div class="velo" aria-hidden="true"></div>
+
+        <div class="cabecera">
+          <span class="marca">Un viaje de escala</span>
+          <span class="etiqueta">Vídeo todo-intra · 5 MB</span>
+          <span class="aumento" aria-hidden="true">Aumento <b id="aumento">×1</b></span>
+        </div>
+
+        <ol class="capitulos">
+          <li class="capitulo" data-desde="0" data-hasta="0.15">
+            <span class="num">01 — 04</span>
+            <h2>Todo empieza con <em>una forma</em>.</h2>
+            <p>Una sola ecuación, repetida. Desplázate y el scroll hará de objetivo de microscopio.</p>
+          </li>
+          <li class="capitulo" data-desde="0.29" data-hasta="0.42">
+            <span class="num">02 — 04</span>
+            <h2>Cada borde <em>esconde</em> otro.</h2>
+            <p>Lo que parecía una línea es una costa. Cuanto más cerca, más detalle aparece.</p>
+          </li>
+          <li class="capitulo" data-desde="0.55" data-hasta="0.68">
+            <span class="num">03 — 04</span>
+            <h2>Espirales que se repiten <em>sin repetirse</em>.</h2>
+            <p>El valle del caballito de mar: la misma idea, nunca la misma figura.</p>
+          </li>
+          <li class="capitulo" data-desde="0.82" data-hasta="1">
+            <span class="num">04 — 04</span>
+            <h2>Más de cinco mil aumentos <em>en siete segundos</em>.</h2>
+            <p>Aquí no hay imágenes sueltas: el scroll mueve el tiempo de un vídeo.</p>
+          </li>
+        </ol>
+
+        <div class="carga" id="carga" role="status" aria-live="polite">
+          <span class="carga-barra"><i id="cargaBarra"></i></span>
+          <span class="carga-texto" id="cargaTexto">Preparando…</span>
+        </div>
+        <p class="aviso" id="aviso" role="alert" hidden></p>
+        <div class="pista" id="pista" aria-hidden="true">Desplázate</div>
+        <div class="regla" aria-hidden="true"><i id="regla"></i></div>
+      </div>
+    </section>
+
+    <section class="cierre" id="cierre" tabindex="-1">
+      <h2>Cómo está hecho</h2>
+      <ol>
+        <li><strong>Un MP4 en el que cada fotograma es clave.</strong> <code>video_a_secuencia.py --video-scrub</code> genera un H.264 todo-intra (<code>-g 1</code>), con <code>faststart</code> y sin audio: cualquier instante se decodifica sin mirar los anteriores.</li>
+        <li><strong>Descarga como Blob.</strong> Muchos servidores estáticos no aceptan peticiones Range y entonces el vídeo no se puede buscar. Descargarlo entero (con progreso real) y usar <code>URL.createObjectURL</code> lo evita siempre.</li>
+        <li><strong>Búsquedas agrupadas.</strong> Nunca se pide un <code>currentTime</code> nuevo mientras el anterior no se ha pintado (<code>requestVideoFrameCallback</code> o <code>seeked</code>): siempre se salta al último objetivo, no a todos los intermedios.</li>
+        <li><strong>Cuándo elegir cada técnica.</strong> El vídeo pesa menos (5 MB frente a 9) y escala mejor a recorridos largos; la secuencia de imágenes responde al fotograma exacto en todos los navegadores y admite transparencia.</li>
+      </ol>
+      <p class="sig">Compara con la versión de imágenes: <a href="20-secuencia-scroll.html">secuencia con scroll</a>.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    /*
+     * Scroll nativo + un bucle requestAnimationFrame en vez de GSAP ScrollTrigger: el estado es
+     * un solo número (progreso 0–1); con position: sticky no hace falta «pin», y el mismo
+     * progreso suavizado mueve vídeo, textos, aumento y regla sin desincronizarse. Sin CDN.
+     * (Con GSAP sería: ScrollTrigger.create({ trigger: escena, start: 'top top', end: 'bottom bottom',
+     *  scrub: 0.5, onUpdate: s => objetivo = s.progress }) y el resto igual.)
+     */
+    const BASE = '../medios/secuencia-demo/';
+    const AUMENTO_FINAL = 6000;
+    const SUAVIZADO_MS = 110;
+
+    const $ = (id) => document.getElementById(id);
+    const escena = $('escena'), video = $('video');
+    const carga = $('carga'), cargaBarra = $('cargaBarra'), cargaTexto = $('cargaTexto'), aviso = $('aviso');
+    const regla = $('regla'), pista = $('pista'), aumento = $('aumento');
+    const capitulos = [...document.querySelectorAll('.capitulo')].map((el) => ({
+      el, desde: +el.dataset.desde, hasta: +el.dataset.hasta, o: -1,
+    }));
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const suave = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    const fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
+    const tieneRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => location.reload());
+
+    const respaldo = (motivo) => {
+      console.warn('Vídeo con scroll no disponible:', motivo);
+      carga.classList.add('hecho');
+      video.classList.remove('listo');
+      aviso.innerHTML = '<strong>No se pudo usar el vídeo en este navegador.</strong> Se muestra la imagen fija; ' +
+        'los textos siguen el scroll. Prueba la <a href="20-secuencia-scroll.html">versión con secuencia de imágenes</a>.';
+      aviso.hidden = false;
+    };
+
+    if (document.documentElement.classList.contains('animado')) iniciar().catch(respaldo);
+
+    async function descargarConProgreso(url, alProgresar) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status} en ${url}`);
+      const total = +r.headers.get('content-length') || 0;
+      if (!r.body || !total) return r.blob();
+      const lector = r.body.getReader(), trozos = [];
+      let recibido = 0;
+      for (;;) {
+        const { done, value } = await lector.read();
+        if (done) break;
+        trozos.push(value);
+        recibido += value.length;
+        alProgresar(recibido / total, recibido, total);
+      }
+      return new Blob(trozos, { type: r.headers.get('content-type') || 'video/mp4' });
+    }
+
+    async function iniciar() {
+      const man = await (await fetch(BASE + 'manifest.json')).json();
+      if (!man.video) throw new Error('el manifest no trae vídeo (falta --video-scrub)');
+      const n = man.video.frames, fps = man.fps;
+
+      // Comprobación previa: H.264 Baseline/Main/High en MP4 lo reproducen todos los navegadores actuales.
+      if (!video.canPlayType('video/mp4; codecs="avc1.640028"')) throw new Error('H.264 no soportado');
+
+      // ── Medidas cacheadas ─────────────────────────────────────────────────────
+      let arriba = 0, recorrido = 1;
+      const medir = () => {
+        arriba = escena.getBoundingClientRect().top + scrollY;
+        recorrido = Math.max(1, escena.offsetHeight - innerHeight);
+      };
+      const progreso = () => clamp((scrollY - arriba) / recorrido, 0, 1);
+
+      // ── Capas (idénticas a la demo 20) ────────────────────────────────────────
+      const F = 0.05;
+      const actualizarCapas = (p) => {
+        for (const c of capitulos) {
+          const entra = c.desde <= 0 ? 1 : suave((p - (c.desde - F)) / F);
+          const sale = c.hasta >= 1 ? 1 : suave(((c.hasta + F) - p) / F);
+          const o = Math.min(entra, sale);
+          if (Math.abs(o - c.o) < 0.002) continue;
+          c.o = o;
+          const y = (p < c.desde ? 1 : -1) * (1 - o) * 14;
+          c.el.style.opacity = o.toFixed(3);
+          c.el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+          c.el.style.visibility = o === 0 ? 'hidden' : 'visible';
+        }
+        regla.style.transform = `scaleX(${p.toFixed(4)})`;
+        pista.style.opacity = String(1 - suave(p / 0.03));
+        aumento.textContent = '×' + fmt.format(AUMENTO_FINAL ** (p * (n - 1) / n));
+      };
+
+      // ── Búsquedas agrupadas sobre el vídeo ────────────────────────────────────
+      let listoVideo = false;      // hay metadatos y Blob
+      let buscando = false;        // hay un currentTime pedido que aún no se ha pintado
+      let fotogramaPedido = -1;    // último fotograma pedido al vídeo
+      let presentados = 0;
+      const alPresentar = () => {
+        if (!buscando) return;
+        buscando = false;
+        presentados++;
+        if (presentados === 1) video.classList.add('listo');
+        pedir();                    // si el objetivo ya cambió, el bucle pide el siguiente
+      };
+      const buscar = (f) => {
+        fotogramaPedido = f;
+        buscando = true;
+        // Centro del fotograma: evita caer justo en la frontera entre dos.
+        video.currentTime = (f + 0.5) / fps;
+        if (tieneRVFC) video.requestVideoFrameCallback(alPresentar);
+      };
+      // seeked también libera (respaldo sin rVFC y por si un navegador no avisa en pausa).
+      video.addEventListener('seeked', () => { if (!tieneRVFC) alPresentar(); else setTimeout(alPresentar, 50); });
+      video.addEventListener('error', () => respaldo(video.error?.message || 'error del elemento <video>'));
+
+      // ── Bucle ─────────────────────────────────────────────────────────────────
+      let actual = progreso(), objetivo = actual;
+      let enMarcha = false, ultimoT = 0, visible = true;
+      const tick = (t) => {
+        const dt = ultimoT ? Math.min(64, t - ultimoT) : 16;
+        ultimoT = t;
+        objetivo = progreso();
+        actual += (objetivo - actual) * (1 - Math.exp(-dt / SUAVIZADO_MS));
+        if (Math.abs(objetivo - actual) < 0.0002) actual = objetivo;
+        const f = Math.round(actual * (n - 1));
+        if (listoVideo && !buscando && f !== fotogramaPedido) buscar(f);
+        actualizarCapas(actual);
+
+        const quieto = actual === objetivo && (!listoVideo || (!buscando && f === fotogramaPedido));
+        if (!quieto && visible) requestAnimationFrame(tick);
+        else { enMarcha = false; ultimoT = 0; }
+      };
+      function pedir() {
+        if (enMarcha || !visible) return;
+        enMarcha = true;
+        requestAnimationFrame(tick);
+      }
+
+      medir();
+      addEventListener('scroll', pedir, { passive: true });
+      new ResizeObserver(() => { medir(); pedir(); }).observe(document.body);
+      new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) pedir(); }).observe(escena);
+      actualizarCapas(actual);
+
+      // ── Descarga como Blob con progreso real ──────────────────────────────────
+      const mb = (b) => (b / 1048576).toFixed(1).replace('.', ',');
+      cargaTexto.textContent = 'Cargando vídeo…';
+      const blob = await descargarConProgreso(BASE + man.video.file, (p, rec, tot) => {
+        cargaBarra.style.transform = `scaleX(${p})`;
+        cargaTexto.textContent = `Cargando vídeo · ${mb(rec)} / ${mb(tot)} MB`;
+      });
+      cargaBarra.style.transform = 'scaleX(1)';
+      video.src = URL.createObjectURL(blob);
+      await new Promise((ok, ko) => {
+        video.addEventListener('loadedmetadata', ok, { once: true });
+        video.addEventListener('error', () => ko(new Error('el vídeo no se pudo abrir')), { once: true });
+        video.load();
+      });
+      cargaTexto.textContent = 'Vídeo listo';
+      carga.classList.add('hecho');
+
+      // iOS Safari no pinta fotogramas de un vídeo que nunca se ha reproducido:
+      // se «ceba» con play()/pause() en el primer toque (o ya, si el navegador lo permite).
+      const cebar = () => video.play().then(() => video.pause()).catch(() => {});
+      cebar();
+      addEventListener('pointerdown', cebar, { once: true, passive: true });
+
+      listoVideo = true;
+      pedir();
+    }
+  </script>
+</body>
+</html>

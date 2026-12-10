@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gradiente con grano · WebGL2</title>
+  <meta name="demo:titulo" content="Gradiente vivo con grano">
+  <meta name="demo:descripcion" content="Fondo generativo: ruido fractal con el dominio deformado dos veces (técnica de Íñigo Quílez), paleta sobria azul, carmesí y marfil, y grano de película en el propio shader. Se pausa fuera de pantalla y limita la resolución.">
+  <meta name="demo:tecnica" content="WebGL2 sin librerías (un triángulo a pantalla completa + fragment shader), IntersectionObserver, visibilitychange">
+  <meta name="demo:soporte" content="WebGL2: todos los navegadores actuales. Sin WebGL2: degradado CSS. Con «reducir movimiento»: un fotograma fijo.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <style>
+    :root {
+      --noche: oklch(0.16 0.03 262);
+      --marfil: oklch(0.96 0.012 85);
+      --gris: oklch(0.8 0.015 262);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--noche); }
+    body { margin: 0; color: var(--marfil); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+
+    .portada { position: relative; height: 100svh; min-height: 520px; overflow: hidden; isolation: isolate; }
+    /* Respaldo y fondo mientras carga el shader */
+    .lienzo {
+      position: absolute; inset: 0; z-index: -1;
+      background:
+        radial-gradient(60% 70% at 78% 30%, oklch(0.45 0.15 25 / 0.85), transparent 70%),
+        radial-gradient(50% 60% at 20% 80%, oklch(0.42 0.12 258 / 0.9), transparent 70%),
+        radial-gradient(40% 40% at 60% 60%, oklch(0.88 0.04 85 / 0.35), transparent 70%),
+        var(--noche);
+    }
+    .lienzo canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s ease; }
+    .lienzo canvas.listo { opacity: 1; }
+
+    .contenido { background: linear-gradient(100deg, oklch(0.12 0.03 262 / 0.35), transparent 65%); height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 28px clamp(20px, 5vw, 64px) 36px; }
+    .ceja { font: 600 12px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gris); margin: 0; display: flex; justify-content: space-between; gap: 16px; }
+    h1 { align-self: center; margin: 0; font: 400 clamp(60px, 12.5vw, 200px)/0.86 var(--serif); letter-spacing: -0.025em; text-shadow: 0 2px 40px oklch(0 0 0 / 0.25); }
+    h1 em { font-style: italic; color: oklch(0.9 0.05 70); }
+    .pie { display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap; }
+    .pie p { margin: 0; max-width: 40ch; color: var(--gris); }
+    .pie code { font: 12px/1.6 var(--mono); color: oklch(0.96 0.012 85 / 0.7); text-align: right; white-space: pre; }
+
+    .texto { max-width: 760px; min-height: 115svh; margin: 0 auto; padding: 18vh clamp(20px, 5vw, 64px) 20vh; }
+    .texto h2 { font: 400 clamp(36px, 5vw, 64px)/1 var(--serif); margin: 0 0 24px; }
+    .texto p { color: var(--gris); margin: 0 0 18px; }
+    .estado { display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; padding: 10px 16px; border: 1px solid oklch(1 0 0 / 0.16); border-radius: 999px; font: 13px/1 var(--sans); }
+    .estado i { width: 8px; height: 8px; border-radius: 50%; background: oklch(0.6 0.02 262); }
+    .estado[data-activo="true"] i { background: oklch(0.75 0.15 150); box-shadow: 0 0 10px oklch(0.75 0.15 150); }
+    @media (max-width: 560px) { .pie code { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="portada">
+    <div class="lienzo"><canvas aria-hidden="true"></canvas></div>
+    <div class="contenido">
+      <p class="ceja"><span>Fondo generativo</span><span>WebGL2</span></p>
+      <h1>Luz, ruido<br>y <em>tiempo</em>.</h1>
+      <div class="pie">
+        <p>Un degradado que nunca se repite: ruido fractal deformado por sí mismo, con grano de película para que la luz tenga textura.</p>
+        <code>f(p) = fbm(p + 2,6·r)
+r = fbm(p + 2,6·q)
+q = fbm(p)</code>
+      </div>
+    </div>
+  </header>
+
+  <section class="texto">
+    <h2>Solo cuando se ve</h2>
+    <p>El shader deja de dibujar en cuanto la portada sale de la pantalla o la pestaña pasa a segundo plano, y la resolución interna se limita (densidad de píxeles máxima de 1,5 y un tope de píxeles totales) para que el ventilador no se entere.</p>
+    <p>Sube para volver a verlo moverse; el indicador lo confirma:</p>
+    <p class="estado" data-activo="false" role="status"><i></i><span>Lienzo en pausa</span></p>
+  </section>
+
+  <script>
+    (() => {
+      const canvas = document.querySelector('.lienzo canvas');
+      const estado = document.querySelector('.estado');
+      const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+      const DPR_MAX = 1.5, PIXELES_MAX = 2.2e6;
+
+      const vert = `#version 300 es
+      in vec2 p;
+      void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+
+      const frag = `#version 300 es
+      precision highp float;
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform vec2 uPuntero;
+      out vec4 color;
+
+      vec2 hash2(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+      }
+      float ruido(vec2 p) { // ruido de gradiente
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(dot(hash2(i), f), dot(hash2(i + vec2(1, 0)), f - vec2(1, 0)), u.x),
+                   mix(dot(hash2(i + vec2(0, 1)), f - vec2(0, 1)), dot(hash2(i + vec2(1, 1)), f - vec2(1, 1)), u.x), u.y);
+      }
+      const mat2 giro = mat2(0.8, 0.6, -0.6, 0.8);
+      float fbm(vec2 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 4; i++) { s += a * ruido(p); p = giro * p * 2.02; a *= 0.5; }
+        return s;
+      }
+      float grano(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+      void main() {
+        vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+        float t = uTime * 0.045;
+        p += uPuntero * 0.06;
+
+        // Dominio deformado dos veces
+        p *= 0.8;
+        vec2 q = vec2(fbm(p + vec2(0.0, t)), fbm(p + vec2(5.2, 1.3) - t));
+        vec2 r = vec2(fbm(p + 2.6 * q + vec2(1.7, 9.2) + 0.7 * t),
+                      fbm(p + 2.6 * q + vec2(8.3, 2.8) - 0.6 * t));
+        float f = fbm(p + 2.6 * r);
+
+        vec3 noche   = vec3(0.025, 0.035, 0.075);
+        vec3 cobalto = vec3(0.08, 0.15, 0.36);
+        vec3 carmesi = vec3(0.50, 0.06, 0.08);
+        vec3 marfil  = vec3(0.96, 0.90, 0.80);
+
+        float fn = clamp(f * 1.2 + 0.5, 0.0, 1.0);
+        float qn = clamp(length(q) * 1.7, 0.0, 1.0);
+        float rn = clamp(r.x * 1.2 + 0.5, 0.0, 1.0);
+        vec3 c = mix(noche, cobalto, smoothstep(0.25, 0.8, fn));
+        c = mix(c, carmesi, smoothstep(0.2, 0.75, qn) * 0.9);
+        c = mix(c, marfil, pow(smoothstep(0.45, 0.95, fn * rn * 1.5), 2.0) * 0.8);
+        c = mix(c, noche, smoothstep(0.35, 0.9, abs(r.y) * 1.6) * 0.4);
+
+        // Viñeta suave
+        vec2 uv = gl_FragCoord.xy / uRes;
+        c *= 0.55 + 0.45 * pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.22);
+
+        // Grano de película (cambia cada fotograma) y corrección gamma
+        float g = grano(gl_FragCoord.xy + fract(uTime * 7.13) * 917.0) - 0.5;
+        c += g * 0.07 * (0.6 + 0.4 * (1.0 - dot(c, vec3(0.333))));
+        color = vec4(pow(max(c, 0.0), vec3(0.88)), 1.0);
+      }`;
+
+      let gl, prog, uRes, uTime, uPuntero, raf = 0, visible = true, t0 = performance.now(), tPausa = t0;
+      const puntero = { x: 0, y: 0, ox: 0, oy: 0 };
+
+      function compilar(tipo, src) {
+        const s = gl.createShader(tipo);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        return s;
+      }
+
+      function iniciar() {
+        gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
+        if (!gl) return false;
+        try {
+          prog = gl.createProgram();
+          gl.attachShader(prog, compilar(gl.VERTEX_SHADER, vert));
+          gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, frag));
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+        } catch (e) {
+          console.warn('Shader no disponible, se usa el degradado CSS.', e);
+          return false;
+        }
+        gl.useProgram(prog);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); // un triángulo cubre la pantalla
+        const loc = gl.getAttribLocation(prog, 'p');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        uRes = gl.getUniformLocation(prog, 'uRes');
+        uTime = gl.getUniformLocation(prog, 'uTime');
+        uPuntero = gl.getUniformLocation(prog, 'uPuntero');
+        return true;
+      }
+
+      function ajustar() {
+        const r = canvas.getBoundingClientRect();
+        let dpr = Math.min(devicePixelRatio || 1, DPR_MAX);
+        const total = r.width * r.height * dpr * dpr;
+        if (total > PIXELES_MAX) dpr *= Math.sqrt(PIXELES_MAX / total);
+        const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        gl.viewport(0, 0, w, h);
+      }
+
+      function dibujar(ms) {
+        puntero.ox += (puntero.x - puntero.ox) * 0.04;
+        puntero.oy += (puntero.y - puntero.oy) * 0.04;
+        gl.uniform2f(uRes, canvas.width, canvas.height);
+        gl.uniform1f(uTime, ms / 1000);
+        gl.uniform2f(uPuntero, puntero.ox, puntero.oy);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      function bucle(now) {
+        dibujar(12000 + now - t0);                     // 12 s de desfase: arranca en un estado ya desarrollado
+        raf = requestAnimationFrame(bucle);
+      }
+
+      function arrancar() {
+        const animar = visible && !document.hidden && !reducir.matches;
+        estado.dataset.activo = animar;
+        estado.lastElementChild.textContent = animar ? 'Lienzo animándose' : (reducir.matches ? 'Fotograma fijo (reducir movimiento)' : 'Lienzo en pausa');
+        if (animar && !raf) {
+          t0 += performance.now() - tPausa;            // continuar donde se quedó
+          raf = requestAnimationFrame(bucle);
+        } else if (!animar && raf) {
+          cancelAnimationFrame(raf); raf = 0; tPausa = performance.now();
+        }
+      }
+
+      if (!iniciar()) { canvas.remove(); estado.lastElementChild.textContent = 'Sin WebGL2: degradado CSS'; return; }
+      ajustar();
+      dibujar(12000);                                   // primer fotograma (también el fijo con reducir movimiento)
+      canvas.classList.add('listo');
+
+      new ResizeObserver(() => { ajustar(); if (!raf) dibujar(12000 + (tPausa - t0)); }).observe(canvas);
+      new IntersectionObserver(([e]) => { visible = e.isIntersecting; arrancar(); }).observe(canvas);
+      document.addEventListener('visibilitychange', arrancar);
+      reducir.addEventListener('change', arrancar);
+      addEventListener('pointermove', (e) => {
+        puntero.x = e.clientX / innerWidth - 0.5;
+        puntero.y = 0.5 - e.clientY / innerHeight;
+      }, { passive: true });
+
+      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; });
+      canvas.addEventListener('webglcontextrestored', () => { if (iniciar()) { ajustar(); dibujar(12000); arrancar(); } });
+      arrancar();
+    })();
+  </script>
+</body>
+</html>

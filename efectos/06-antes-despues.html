@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antes y después · radiografía anotada</title>
+  <meta name="demo:titulo" content="Antes y después, con anotaciones">
+  <meta name="demo:descripcion" content="Comparador accesible de dos radiografías (fractura y osteosíntesis) que se maneja con el puntero o el teclado, y una lámina anotada con puntos numerados, líneas guía y notas emergentes. Las radiografías se dibujan en canvas: no hay imágenes externas.">
+  <meta name="demo:tecnica" content="input range + clip-path · canvas 2D procedural · Popover API + anchor positioning (con respaldo en JS) · SVG para las líneas guía">
+  <meta name="demo:soporte" content="Todos los navegadores actuales. Anchor positioning: Chrome 125+, Safari 26+, Firefox 147+; sin él, la nota se coloca con JavaScript.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <style>
+    :root {
+      --fondo: oklch(0.155 0.01 250);
+      --marfil: oklch(0.95 0.01 85);
+      --gris: oklch(0.72 0.012 250);
+      --linea: oklch(1 0 0 / 0.14);
+      --rojo: oklch(0.68 0.17 25);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--fondo); }
+    body { margin: 0; color: var(--marfil); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    main { max-width: 1200px; margin: 0 auto; padding: 72px clamp(16px, 4vw, 48px) 200px; }
+    .ceja { font: 600 12px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gris); margin: 0 0 20px; }
+    h1, h2 { font-family: var(--serif); font-weight: 400; margin: 0; letter-spacing: -0.015em; }
+    h1 { font-size: clamp(52px, 9vw, 128px); line-height: 0.9; }
+    h1 em, h2 em { color: var(--rojo); }
+    h2 { font-size: clamp(36px, 5vw, 64px); line-height: 1; }
+    .intro { max-width: 52ch; color: var(--gris); margin: 22px 0 48px; }
+    section + section { margin-top: 140px; }
+    .aviso { margin-top: 28px; font-size: 13px; color: var(--gris); }
+
+    /* ---------- Comparador ---------- */
+    .comparador {
+      --pos: 50%;
+      position: relative; margin: 0; aspect-ratio: 16 / 10; overflow: hidden;
+      border-radius: 6px; background: #050709; user-select: none;
+      box-shadow: 0 0 0 1px var(--linea), 0 40px 80px -40px oklch(0 0 0 / 0.8);
+    }
+    .comparador canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .comparador .despues { clip-path: inset(0 0 0 var(--pos)); }
+    .rotulo { position: absolute; top: 18px; padding: 6px 10px; border-radius: 4px; font: 600 11px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; background: oklch(0.1 0.01 250 / 0.6); backdrop-filter: blur(6px); pointer-events: none; }
+    .rotulo.a { left: 64px; } .rotulo.d { right: 18px; }
+    .asa { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 0; pointer-events: none; }
+    .asa::before { content: ""; position: absolute; inset: 0 auto 0 -0.5px; width: 1px; background: oklch(1 0 0 / 0.85); box-shadow: 0 0 12px oklch(1 0 0 / 0.4); }
+    .perilla {
+      position: absolute; top: 50%; left: 0; translate: -50% -50%;
+      width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+      background: oklch(0.15 0.01 250 / 0.55); backdrop-filter: blur(8px);
+      box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.75);
+    }
+    .perilla svg { width: 22px; height: 22px; }
+    .comparador input {
+      position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+      opacity: 0; cursor: ew-resize; touch-action: pan-y;
+    }
+    .comparador:has(input:focus-visible) .perilla { outline: 2px solid var(--rojo); outline-offset: 4px; }
+    .pie-figura { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: var(--gris); }
+    .pie-figura kbd { font: 12px/1 var(--mono); padding: 3px 6px; border-radius: 4px; border: 1px solid var(--linea); }
+
+    /* ---------- Lámina anotada ---------- */
+    .lectura { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 56px; align-items: start; margin-top: 48px; }
+    .lamina { position: relative; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; background: #050709; box-shadow: 0 0 0 1px var(--linea); }
+    .lamina canvas { width: 100%; height: 100%; display: block; }
+    .guias { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .guias path { fill: none; stroke: oklch(1 0 0 / 0.35); stroke-width: 1; transition: stroke 0.25s ease; }
+    .guias circle { fill: oklch(1 0 0 / 0.6); transition: fill 0.25s ease; }
+    .guias .activa path { stroke: var(--rojo); stroke-width: 1.5; }
+    .guias .activa circle { fill: var(--rojo); }
+
+    .punto {
+      position: absolute; translate: -50% -50%; width: 30px; height: 30px; border-radius: 50%;
+      display: grid; place-items: center; cursor: pointer; padding: 0;
+      font: 600 13px/1 var(--sans); color: #0b0d10; background: var(--marfil); border: 0;
+      box-shadow: 0 0 0 4px oklch(0.95 0.01 85 / 0.18), 0 4px 14px oklch(0 0 0 / 0.5);
+      transition: background-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .punto::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid oklch(0.95 0.01 85 / 0.6); opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .punto::after { animation: latido 2.8s cubic-bezier(0.2, 0.7, 0, 1) infinite; }
+      .punto:nth-of-type(2)::after { animation-delay: 0.7s; } .punto:nth-of-type(3)::after { animation-delay: 1.4s; } .punto:nth-of-type(4)::after { animation-delay: 2.1s; }
+    }
+    @keyframes latido { 0% { opacity: 0.8; scale: 1; } 70%, 100% { opacity: 0; scale: 1.9; } }
+    .punto.activa, .punto:hover { background: var(--rojo); color: var(--marfil); }
+    .punto:focus-visible, .leyenda button:focus-visible, .nota button:focus-visible { outline: 2px solid var(--rojo); outline-offset: 4px; }
+
+    .leyenda { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--linea); }
+    .leyenda li { border-bottom: 1px solid var(--linea); }
+    .leyenda button {
+      all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 30px 1fr; gap: 10px; width: 100%; padding: 16px 0;
+    }
+    .leyenda span { font: 400 14px/1.6 var(--mono); color: var(--gris); }
+    .leyenda b { font: 400 22px/1.15 var(--serif); }
+    .leyenda small { grid-column: 2; font-size: 13px; color: var(--gris); }
+    .leyenda li.activa b, .leyenda li.activa span { color: var(--rojo); }
+
+    .nota {
+      width: min(320px, calc(100vw - 32px)); margin: 0; padding: 18px 18px 16px; border: 0; border-radius: 10px;
+      color: var(--marfil); background: oklch(0.21 0.012 250 / 0.96);
+      box-shadow: 0 0 0 1px oklch(1 0 0 / 0.16), 0 24px 60px -12px oklch(0 0 0 / 0.7);
+      font-size: 14px;
+    }
+    .nota h3 { margin: 0 0 6px; font: 400 24px/1.1 var(--serif); }
+    .nota p { margin: 0 0 10px; color: oklch(0.95 0.01 85 / 0.82); }
+    .nota .solucion { margin: 0; padding-top: 10px; border-top: 1px solid var(--linea); color: var(--marfil); }
+    .nota .solucion b { color: var(--rojo); font-weight: 600; }
+    @supports (anchor-name: --a) {
+      .nota { inset: auto; margin: 12px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .nota { transition: opacity 0.22s ease, translate 0.22s ease, display 0.22s allow-discrete, overlay 0.22s allow-discrete; }
+      .nota:popover-open { opacity: 1; translate: 0 0; }
+      @starting-style { .nota:popover-open { opacity: 0; translate: 0 6px; } }
+    }
+
+    @media (max-width: 820px) {
+      .lectura { grid-template-columns: 1fr; gap: 28px; }
+      .guias { display: none; }
+      .rotulo.a { left: 18px; }
+    }
+    @media (max-width: 480px) {
+      .punto { width: 26px; height: 26px; font-size: 12px; }
+      .perilla { width: 40px; height: 40px; }
+      .rotulo { top: 10px; font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="ceja">Caso clínico · Fractura distal de radio</p>
+    <h1>Antes y <em>después</em></h1>
+    <p class="intro">Radiografía anteroposterior de una muñeca derecha tras una caída con la mano extendida y la misma muñeca seis semanas después de fijarla con una placa volar. Imágenes dibujadas por código; datos de relleno para la plantilla.</p>
+
+    <section aria-labelledby="t-comparar">
+      <h2 id="t-comparar" class="ceja" style="font:600 12px/1 var(--sans);letter-spacing:.2em">Comparar</h2>
+      <figure class="comparador" role="group" aria-label="Comparador de radiografías: a la izquierda, antes; a la derecha, después">
+        <canvas class="antes" role="img" aria-label="Antes: fractura distal de radio con el fragmento distal desplazado e inclinado"></canvas>
+        <canvas class="despues" role="img" aria-label="Después: fractura reducida y fijada con placa y tornillos"></canvas>
+        <span class="rotulo a">Antes · 12 mar</span>
+        <span class="rotulo d">Después · 6 semanas</span>
+        <div class="asa" aria-hidden="true">
+          <span class="perilla"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span>
+        </div>
+        <input type="range" min="0" max="100" step="1" value="50" aria-label="Posición del corte entre antes y después" aria-valuetext="50 % antes, 50 % después">
+      </figure>
+      <div class="pie-figura">
+        <span>Arrastra la línea o usa <kbd>←</kbd> <kbd>→</kbd> (<kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> saltan de 10 en 10).</span>
+        <span>Proyección AP · muñeca derecha</span>
+      </div>
+    </section>
+
+    <section aria-labelledby="t-lectura">
+      <p class="ceja">Lectura guiada</p>
+      <h2 id="t-lectura">Qué mira el <em>traumatólogo</em></h2>
+      <div class="lectura">
+        <div class="lamina">
+          <canvas class="anotada" role="img" aria-label="Radiografía de la fractura con cuatro puntos numerados"></canvas>
+          <!-- Los puntos se colocan desde el script con la misma geometría que el dibujo -->
+        </div>
+        <ol class="leyenda"></ol>
+        <svg class="guias" aria-hidden="true"></svg>
+      </div>
+      <p class="aviso">Contenido de relleno orientativo para la plantilla; no sustituye una valoración médica.</p>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      // ================= Dibujo procedural de radiografías =================
+      const W = 1200, H = 750;
+      const PIVOTE = [600, 330];
+      const FRAG = { ang: -0.12, dx: -8, dy: -14 };   // fragmento distal desplazado (antes)
+      const MANO = { ang: -0.045, dx: -8, dy: -11 };  // la mano acompaña al fragmento
+      const DESPLAZAMIENTO_Y = 45;                     // baja la anatomía para centrarla
+      const suave = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+
+      function azar(semilla) { // mulberry32: mismo grano en las dos imágenes
+        return () => {
+          semilla = (semilla + 0x6D2B79F5) | 0;
+          let t = Math.imul(semilla ^ (semilla >>> 15), 1 | semilla);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const aplicar = ([x, y], T) => { // punto transformado igual que en el canvas
+        const c = Math.cos(T.ang), s = Math.sin(T.ang), px = x - PIVOTE[0], py = y - PIVOTE[1];
+        return [PIVOTE[0] + px * c - py * s + T.dx, PIVOTE[1] + px * s + py * c + T.dy];
+      };
+
+      // Contorno de un hueso largo a partir de su eje y su semiancho
+      function huesoLargo(x0, x1, ejeY, semi, abombado = 0.3) {
+        const arriba = [], abajo = [];
+        for (let x = x0; x <= x1; x += 6) { arriba.push([x, ejeY(x) - semi(x)]); abajo.push([x, ejeY(x) + semi(x)]); }
+        const p = new Path2D();
+        p.moveTo(...arriba[0]);
+        for (const q of arriba) p.lineTo(...q);
+        const yE = ejeY(x1), hE = semi(x1);
+        p.bezierCurveTo(x1 + hE * abombado, yE - hE * 0.8, x1 + hE * abombado, yE + hE * 0.8, x1, yE + hE);
+        for (const q of abajo.reverse()) p.lineTo(...q);
+        p.closePath();
+        return p;
+      }
+      function elipse(cx, cy, rx, ry, rot) { const p = new Path2D(); p.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); return p; }
+
+      // Geometría
+      const radioY = (x) => 300 + (x + 60) * 0.034, radioS = (x) => 27 + 44 * suave((x - 520) / 225);
+      const cubitoY = (x) => 470 - (x + 60) * 0.03, cubitoS = (x) => 21 + 12 * suave((x - 640) / 60);
+      const RADIO = huesoLargo(-60, 745, radioY, radioS, 0.12);
+      const RADIO_CANAL = huesoLargo(-60, 540, radioY, (x) => radioS(x) * 0.5, 0.5);
+      const CUBITO = huesoLargo(-60, 712, cubitoY, cubitoS, 0.45);
+      const CUBITO_CANAL = huesoLargo(-60, 630, cubitoY, (x) => cubitoS(x) * 0.5, 0.5);
+      const ESTILOIDES = elipse(722, 465, 12, 7, 0.5);
+      const CARPO = [ // escafoides, semilunar, piramidal, pisiforme / trapecio, trapezoide, grande, ganchoso
+        [786, 292, 40, 24, -0.6], [793, 350, 31, 29, 0.1], [787, 405, 29, 25, 0.4], [774, 434, 17, 15, 0],
+        [846, 262, 31, 26, -0.4], [851, 312, 25, 24, 0], [857, 363, 35, 31, 0.05], [849, 419, 33, 28, 0.25],
+      ].map((e) => elipse(...e));
+      const METACARPOS = [
+        [872, 248, 1080, 132], [880, 314, 1260, 262], [886, 364, 1260, 346], [880, 420, 1260, 430], [872, 462, 1250, 510],
+      ].map(([xa, ya, xb, yb], i) => {
+        const m = (yb - ya) / (xb - xa);
+        const g = i === 0 ? 17 : 14;
+        return huesoLargo(xa, xb, (x) => ya + (x - xa) * m, (x) => g + 7 * (1 - suave((x - xa) / 40)) + 5 * suave((x - xb + 40) / 40), 0.8);
+      });
+      // Línea de fractura (zigzag) y regiones a cada lado
+      const ZIG = [[612, 0], [612, 250], [598, 280], [610, 305], [594, 335], [606, 360], [596, 390], [604, 415], [604, H]];
+      const region = (lado) => { const p = new Path2D(); const pts = [[lado, 0], ...ZIG, [lado, H]]; p.moveTo(...pts[0]); for (const q of pts) p.lineTo(...q); p.closePath(); return p; };
+      const PROXIMAL = region(-200), DISTAL = region(W + 200);
+
+      // Textura trabecular y grano (se generan una vez)
+      function lamina(tam, pintor) { const c = document.createElement('canvas'); c.width = c.height = tam; pintor(c.getContext('2d'), azar(7)); return c; }
+      const TRABECULAS = lamina(256, (g, r) => {
+        for (let i = 0; i < 1400; i++) {
+          g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${0.08 + r() * 0.18})` : `rgba(255,255,255,${0.05 + r() * 0.12})`;
+          g.beginPath(); g.ellipse(r() * 256, r() * 256, 1 + r() * 3.5, 0.6 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2); g.fill();
+        }
+      });
+      const GRANO = lamina(256, (g, r) => {
+        const img = g.createImageData(256, 256);
+        for (let i = 0; i < img.data.length; i += 4) { const v = 128 + (r() - 0.5) * 120; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+        g.putImageData(img, 0, 0);
+      });
+
+      function preparar(canvas) {
+        const css = canvas.getBoundingClientRect();
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.round(css.width * dpr));
+        canvas.height = Math.max(1, Math.round(css.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+        return ctx;
+      }
+
+      let temporal = null, capa = null;
+      function lienzoAux(ref, actual) {
+        const c = actual || document.createElement('canvas');
+        if (c.width !== ref.width || c.height !== ref.height) { c.width = ref.width; c.height = ref.height; }
+        const g = c.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+        g.setTransform(ref.width / W, 0, 0, ref.height / H, 0, 0);
+        return [c, g];
+      }
+
+      // Pinta un hueso en el lienzo temporal y lo suma a la capa de huesos (los solapes se ven más densos, como en una placa real)
+      function hueso(g, camino, { canal, recorte, T, ref } = {}) {
+        let t; [temporal, t] = lienzoAux(ref, temporal);
+        t.save();
+        t.translate(0, DESPLAZAMIENTO_Y);
+        if (T) { t.translate(PIVOTE[0] + T.dx, PIVOTE[1] + T.dy); t.rotate(T.ang); t.translate(-PIVOTE[0], -PIVOTE[1]); }
+        if (recorte) t.clip(recorte);
+        t.fillStyle = 'rgba(200,214,224,0.5)'; t.fill(camino);
+        if (canal) { t.save(); t.globalCompositeOperation = 'destination-out'; t.filter = 'blur(6px)'; t.fillStyle = 'rgba(0,0,0,0.55)'; t.fill(canal); t.restore(); }
+        t.save(); t.globalCompositeOperation = 'source-atop'; t.fillStyle = t.createPattern(TRABECULAS, 'repeat'); t.fill(camino); t.restore();
+        t.save(); t.clip(camino); t.filter = 'blur(1.4px)'; t.lineWidth = 8; t.strokeStyle = 'rgba(236,243,248,0.85)'; t.stroke(camino); t.restore();
+        t.restore();
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighter'; g.drawImage(temporal, 0, 0); g.restore();
+      }
+
+      function tornillo(g, [xa, ya], [xb, yb]) {
+        const ang = Math.atan2(yb - ya, xb - xa), largo = Math.hypot(xb - xa, yb - ya);
+        g.save(); g.translate(xa, ya); g.rotate(ang);
+        g.fillStyle = 'rgba(248,251,255,0.97)';
+        g.fillRect(0, -3.5, largo, 7);
+        for (let x = 6; x < largo - 2; x += 6) g.fillRect(x, -6, 2, 12);       // rosca
+        g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill();               // cabeza
+        g.restore();
+      }
+
+      function dibujar(canvas, modo) {
+        const g = preparar(canvas);
+        const despues = modo === 'despues';
+
+        // Fondo de la placa
+        const fondo = g.createRadialGradient(620, 360, 40, 620, 360, 820);
+        fondo.addColorStop(0, '#111a20'); fondo.addColorStop(1, '#020304');
+        g.fillStyle = fondo; g.fillRect(0, 0, W, H);
+
+        // Anatomía centrada en el encuadre
+        g.save(); g.translate(0, DESPLAZAMIENTO_Y);
+
+        // Partes blandas
+        g.save(); g.filter = 'blur(34px)'; g.fillStyle = 'rgba(150,180,200,0.17)';
+        const blanda = new Path2D('M-80 175 C 300 190 600 200 760 205 C 860 150 1000 95 1290 80 L 1290 600 C 1000 600 860 590 760 565 C 600 560 300 565 -80 575 Z');
+        g.fill(blanda); g.filter = 'blur(60px)'; g.fill(blanda); g.restore();
+
+        // Capa de huesos
+        let c; [capa, c] = lienzoAux(canvas, capa);
+        const ref = canvas;
+        hueso(c, CUBITO, { canal: CUBITO_CANAL, ref });
+        hueso(c, ESTILOIDES, { ref });
+        if (despues) {
+          hueso(c, RADIO, { canal: RADIO_CANAL, ref });
+        } else {
+          hueso(c, RADIO, { canal: RADIO_CANAL, recorte: PROXIMAL, ref });
+          hueso(c, RADIO, { canal: RADIO_CANAL, recorte: DISTAL, T: FRAG, ref });
+        }
+        for (const p of [...CARPO, ...METACARPOS]) hueso(c, p, { T: despues ? null : MANO, ref });
+
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.filter = 'blur(0.6px)'; g.drawImage(capa, 0, 0); g.restore();
+
+        if (despues) {
+          // Callo y trazo de fractura casi cerrado
+          g.save(); g.filter = 'blur(10px)'; g.fillStyle = 'rgba(220,232,240,0.12)'; g.beginPath(); g.ellipse(602, 330, 34, 78, 0, 0, Math.PI * 2); g.fill(); g.restore();
+          g.save(); g.clip(RADIO); g.filter = 'blur(1.2px)'; g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 2.5;
+          g.beginPath(); ZIG.slice(1, -1).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.restore();
+
+          // Placa volar en T y tornillos
+          g.save(); g.shadowColor = 'rgba(255,255,255,0.45)'; g.shadowBlur = 6; g.fillStyle = 'rgba(238,244,250,0.92)';
+          const placa = new Path2D('M440 312 h190 c16 0 22 -40 38 -48 c9 -4 22 -3 26 4 v112 c-4 7 -17 8 -26 4 c-16 -8 -22 -48 -38 -48 h-190 a 10 10 0 0 1 0 -24 z');
+          g.fill(placa); g.restore();
+          g.save(); g.fillStyle = 'rgba(30,40,48,0.6)';
+          for (const x of [462, 498]) { g.beginPath(); g.ellipse(x, 324, 7, 4.5, 0, 0, Math.PI * 2); g.fill(); } // agujeros libres
+          g.restore();
+          for (const x of [534, 572, 610]) tornillo(g, [x, 296], [x, 352]);
+          for (const y of [276, 302, 328, 354, 380]) tornillo(g, [684, y], [732, y + (y - 328) * 0.12]);
+        } else {
+          // Pequeños fragmentos en el foco (conminución)
+          g.save(); g.filter = 'blur(0.8px)'; g.fillStyle = 'rgba(225,236,244,0.45)';
+          g.beginPath(); g.moveTo(598, 282); g.lineTo(611, 292); g.lineTo(600, 298); g.fill();
+          g.beginPath(); g.moveTo(592, 352); g.lineTo(604, 364); g.lineTo(591, 368); g.fill();
+          g.restore();
+        }
+
+        g.restore(); // fin del desplazamiento de la anatomía
+
+        // Grano, viñeta y rótulos de la placa
+        g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.35; g.fillStyle = g.createPattern(GRANO, 'repeat');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.fillRect(0, 0, canvas.width, canvas.height); g.restore();
+        const vin = g.createRadialGradient(600, 375, 260, 600, 375, 760);
+        vin.addColorStop(0, 'rgba(0,0,0,0)'); vin.addColorStop(1, 'rgba(0,0,0,0.6)');
+        g.fillStyle = vin; g.fillRect(0, 0, W, H);
+
+        g.save();
+        g.strokeStyle = 'rgba(240,244,248,0.85)'; g.lineWidth = 2; g.strokeRect(30, H - 68, 34, 38);
+        g.fillStyle = 'rgba(240,244,248,0.9)'; g.font = '600 26px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('D', 47, H - 39);
+        g.textAlign = 'right'; g.font = '15px "Cascadia Code", Consolas, monospace'; g.fillStyle = 'rgba(220,230,238,0.55)';
+        g.fillText(despues ? 'AP · MUÑECA DCHA · +6 SEM' : 'AP · MUÑECA DCHA · 12/03', W - 30, H - 52);
+        g.fillText(despues ? 'OSTEOSÍNTESIS · PLACA VOLAR' : 'URGENCIAS · RX SIMPLE', W - 30, H - 30);
+        g.restore();
+      }
+
+      // ================= Comparador =================
+      const comparador = document.querySelector('.comparador');
+      const rango = comparador.querySelector('input');
+      const cAntes = comparador.querySelector('.antes'), cDespues = comparador.querySelector('.despues');
+      rango.addEventListener('input', () => {
+        const v = Number(rango.value);
+        comparador.style.setProperty('--pos', v + '%');
+        rango.setAttribute('aria-valuetext', `${v} % antes, ${100 - v} % después`);
+      });
+
+      // ================= Lámina anotada =================
+      const NOTAS = [
+        { p: [604, 292], titulo: 'Línea de fractura', corto: 'Trazo metafisario', texto: 'Trazo a unos 2–3 cm de la articulación, el típico de una caída sobre la mano extendida.', solucion: 'Reducción e inmovilización si el trazo es estable; control radiográfico a la semana.' },
+        { p: aplicar([672, 352], FRAG), titulo: 'Fragmento desplazado', corto: 'Inclinación y acortamiento', texto: 'El fragmento distal bascula y el radio pierde longitud frente al cúbito.', solucion: 'Si la inclinación o el acortamiento superan lo tolerable, placa volar bloqueada.' },
+        { p: aplicar([742, 392], FRAG), titulo: 'Superficie articular', corto: 'Congruencia de la muñeca', texto: 'Un escalón en la superficie de la articulación aumenta el riesgo de artrosis a largo plazo.', solucion: 'TAC para medir el escalón y planificar la reducción.' },
+        { p: [728, 462], titulo: 'Estiloides cubital', corto: 'Punta del cúbito', texto: 'Puede romperse a la vez. Importa sobre todo si la articulación radiocubital distal queda inestable.', solucion: 'Suele bastar con tratar el radio; se fija solo si hay inestabilidad.' },
+      ]; // ordenadas de arriba abajo para que las líneas guía no se crucen
+      const lectura = document.querySelector('.lectura');
+      const laminaEl = lectura.querySelector('.lamina');
+      const leyenda = lectura.querySelector('.leyenda');
+      const guias = lectura.querySelector('.guias');
+      const cAnotada = laminaEl.querySelector('canvas');
+      const anclas = CSS.supports('anchor-name: --a');
+      const SVGNS = 'http://www.w3.org/2000/svg';
+
+      NOTAS.forEach((n, i) => {
+        const id = 'nota-' + (i + 1);
+        const punto = document.createElement('button');
+        punto.className = 'punto'; punto.type = 'button'; punto.textContent = i + 1; punto.dataset.i = i;
+        punto.setAttribute('popovertarget', id);
+        punto.setAttribute('aria-label', `${i + 1}: ${n.titulo}`);
+        punto.style.left = (n.p[0] / W * 100) + '%';
+        punto.style.top = ((n.p[1] + DESPLAZAMIENTO_Y) / H * 100) + '%';
+        punto.style.setProperty('anchor-name', '--punto-' + (i + 1));
+        laminaEl.append(punto);
+
+        const li = document.createElement('li');
+        li.dataset.i = i;
+        li.innerHTML = `<button type="button" popovertarget="${id}"><span>0${i + 1}</span><b></b><small></small></button>`;
+        li.querySelector('b').textContent = n.titulo;
+        li.querySelector('small').textContent = n.corto;
+        leyenda.append(li);
+
+        const nota = document.createElement('div');
+        nota.className = 'nota'; nota.id = id; nota.setAttribute('popover', 'auto'); nota.dataset.i = i;
+        nota.setAttribute('role', 'dialog'); nota.setAttribute('aria-label', n.titulo);
+        nota.style.setProperty('position-anchor', '--punto-' + (i + 1));
+        nota.innerHTML = '<h3></h3><p></p><p class="solucion"><b>Posible solución:</b> <span></span></p>';
+        nota.querySelector('h3').textContent = `${i + 1} · ${n.titulo}`;
+        nota.querySelector('p').textContent = n.texto;
+        nota.querySelector('.solucion span').textContent = n.solucion;
+        document.body.append(nota);
+
+        // Sin anchor positioning: colocar la nota junto al punto con JS
+        nota.addEventListener('toggle', (e) => {
+          resaltar(e.newState === 'open' ? i : null);
+          if (e.newState !== 'open' || anclas) return;
+          const r = punto.getBoundingClientRect(), w = nota.offsetWidth, h = nota.offsetHeight;
+          let x = Math.min(innerWidth - w - 12, Math.max(12, r.left));
+          let y = r.bottom + 12; if (y + h > innerHeight - 12) y = Math.max(12, r.top - h - 12);
+          Object.assign(nota.style, { inset: 'auto', left: x + 'px', top: y + 'px' });
+        });
+      });
+
+      let fija = null;
+      function resaltar(i, temporal) {
+        if (!temporal) fija = i;
+        const actual = temporal ? i : fija;
+        for (const el of lectura.querySelectorAll('[data-i]')) el.classList.toggle('activa', actual !== null && Number(el.dataset.i) === actual);
+      }
+      lectura.addEventListener('pointerover', (e) => { const el = e.target.closest('[data-i]'); if (el) resaltar(Number(el.dataset.i), true); });
+      lectura.addEventListener('pointerout', (e) => { if (!lectura.contains(e.relatedTarget) || !e.relatedTarget.closest('[data-i]')) resaltar(fija, true); });
+      lectura.addEventListener('focusin', (e) => { const el = e.target.closest('[data-i]'); if (el) resaltar(Number(el.dataset.i), true); });
+      lectura.addEventListener('focusout', () => resaltar(fija, true));
+
+      // Líneas guía: del punto a su rótulo, en codo
+      function trazarGuias() {
+        guias.replaceChildren();
+        if (getComputedStyle(guias).display === 'none') return;
+        const base = lectura.getBoundingClientRect();
+        const items = [...leyenda.children];
+        const xCol = leyenda.getBoundingClientRect().left - base.left;
+        items.forEach((li, i) => {
+          const pr = laminaEl.querySelector(`.punto[data-i="${i}"]`).getBoundingClientRect();
+          const lr = li.querySelector('b').getBoundingClientRect();
+          const x1 = pr.left + pr.width / 2 - base.left, y1 = pr.top + pr.height / 2 - base.top;
+          const y2 = lr.top + lr.height / 2 - base.top;
+          const codo = xCol - 28;
+          // Tramo recto desde el borde del punto hasta el codo y luego horizontal hasta el rótulo:
+          // como puntos y rótulos van ordenados de arriba abajo, las guías no se cruzan.
+          const ang = Math.atan2(y2 - y1, codo - x1), rad = pr.width / 2 + 4;
+          const grupo = document.createElementNS(SVGNS, 'g');
+          grupo.dataset.i = i;
+          const camino = document.createElementNS(SVGNS, 'path');
+          camino.setAttribute('d', `M${x1 + Math.cos(ang) * rad} ${y1 + Math.sin(ang) * rad} L${codo} ${y2} H${xCol - 8}`);
+          const fin = document.createElementNS(SVGNS, 'circle');
+          fin.setAttribute('cx', xCol - 8); fin.setAttribute('cy', y2); fin.setAttribute('r', 2.5);
+          grupo.append(camino, fin);
+          guias.append(grupo);
+        });
+        resaltar(fija, true);
+      }
+
+      // ================= Dibujo y redimensionado =================
+      let espera = 0;
+      function todo() {
+        dibujar(cAntes, 'antes');
+        dibujar(cDespues, 'despues');
+        dibujar(cAnotada, 'antes');
+        trazarGuias();
+      }
+      todo();
+      let ancho = document.body.clientWidth;
+      new ResizeObserver(() => {
+        if (document.body.clientWidth === ancho) return;  // solo cuando cambia el ancho
+        ancho = document.body.clientWidth;
+        clearTimeout(espera); espera = setTimeout(todo, 120);
+      }).observe(document.body);
+      document.fonts?.ready.then(trazarGuias);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="es" data-seccion="inicio">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lente de microscopio · transición entre secciones</title>
+  <meta name="theme-color" content="#f6f6f3">
+  <meta name="demo:titulo" content="Lente de microscopio">
+  <meta name="demo:descripcion" content="Cambio de sección con la View Transitions API: la vista anterior se desenfoca y la nueva baja desde la pestaña pulsada dentro de una lente circular de borde suave que crece hasta cubrir la página y enfoca como un microscopio.">
+  <meta name="demo:tecnica" content="View Transitions (mismo documento) + @property + mask-image radial">
+  <meta name="demo:soporte" content="Chrome/Edge 111+, Safari 18+, Firefox 144+. Sin la API: fundido con desenfoque. Con «reducir movimiento»: fundido rápido.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <style>
+    /* ---------- Paleta por sección ---------- */
+    :root {
+      --bg: oklch(0.975 0.004 250);
+      --ink: oklch(0.21 0.02 258);
+      --muted: oklch(0.45 0.02 258);
+      --line: oklch(0.21 0.02 258 / 0.12);
+      --accent: oklch(0.52 0.19 25);
+      --field: oklch(1 0 0 / 0.7);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color-scheme: light;
+    }
+    html[data-seccion="casos"] {
+      --bg: oklch(0.44 0.16 24);
+      --ink: oklch(0.97 0.01 60);
+      --muted: oklch(0.88 0.04 30);
+      --line: oklch(1 0 0 / 0.18);
+      --accent: oklch(0.95 0.03 70);
+      --field: oklch(1 0 0 / 0.08);
+      color-scheme: dark;
+    }
+    html[data-seccion="top"] {
+      --bg: oklch(0.34 0.11 258);
+      --ink: oklch(0.97 0.01 240);
+      --muted: oklch(0.84 0.04 250);
+      --line: oklch(1 0 0 / 0.16);
+      --accent: oklch(0.88 0.08 85);
+      --field: oklch(1 0 0 / 0.07);
+      color-scheme: dark;
+    }
+    html[data-seccion="consulta"] {
+      --bg: oklch(0.22 0.012 255);
+      --ink: oklch(0.95 0.008 250);
+      --muted: oklch(0.74 0.015 250);
+      --line: oklch(1 0 0 / 0.13);
+      --accent: oklch(0.80 0.12 25);
+      --field: oklch(1 0 0 / 0.06);
+      color-scheme: dark;
+    }
+
+    html { background: var(--bg); }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100svh;
+      background: var(--bg); color: var(--ink);
+      font: 16px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: var(--accent); color: var(--bg); }
+
+    /* ---------- Grano de película (capa propia en la transición) ---------- */
+    .grano {
+      position: fixed; inset: -50%; z-index: 50; pointer-events: none;
+      view-transition-name: grano;
+      opacity: 0.16; mix-blend-mode: soft-light;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .grano { animation: grano 0.9s steps(6) infinite; }
+    }
+    @keyframes grano {
+      0% { translate: 0 0; } 20% { translate: -4% 3%; } 40% { translate: 3% -5%; }
+      60% { translate: -6% -2%; } 80% { translate: 5% 4%; } 100% { translate: 0 0; }
+    }
+
+    /* ---------- Barra superior ---------- */
+    .barra {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+      padding: 18px clamp(18px, 5vw, 56px);
+      background: color-mix(in oklch, var(--bg) 86%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .marca { display: flex; align-items: center; gap: 12px; margin-right: auto; color: inherit; text-decoration: none; }
+    .marca svg { width: 38px; height: 38px; flex: none; }
+    .marca b { font: 400 25px/1 var(--serif); letter-spacing: 0.01em; }
+    .marca small { display: block; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
+
+    [role="tablist"] { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; }
+    [role="tab"] {
+      appearance: none; border: 0; cursor: pointer;
+      font: 500 14px/1 var(--sans); letter-spacing: 0.01em;
+      padding: 10px 16px; border-radius: 999px;
+      color: var(--muted); background: transparent;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    [role="tab"] i {
+      width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+      box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.15);
+    }
+    [role="tab"]:hover { color: var(--ink); }
+    [role="tab"][aria-selected="true"] { color: var(--bg); background: var(--ink); }
+    [role="tab"]:focus-visible, .campo button:focus-visible, .campo input:focus-visible, .dia:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 3px;
+    }
+
+    /* ---------- Paneles ---------- */
+    main { padding: clamp(40px, 8vh, 96px) clamp(18px, 5vw, 56px) 160px; max-width: 1200px; margin: 0 auto; }
+    [role="tabpanel"][hidden] { display: none; }
+    .ceja { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin: 0 0 18px; }
+    h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -0.01em; margin: 0; }
+    h1 { font-size: clamp(44px, 8.4vw, 116px); line-height: 0.95; max-width: 12ch; }
+    h1 em, h2 em { font-style: italic; color: var(--accent); }
+    h2 { font-size: clamp(38px, 6vw, 80px); line-height: 1; max-width: 14ch; }
+    .intro { max-width: 46ch; color: var(--muted); font-size: 17px; margin: 22px 0 0; }
+
+    .campo {
+      margin-top: 40px; max-width: 620px;
+      display: flex; gap: 8px; padding: 8px;
+      border: 1px solid var(--line); border-radius: 16px; background: var(--field);
+    }
+    .campo input {
+      flex: 1; min-width: 0; border: 0; background: transparent; color: inherit;
+      font: 16px/1.4 var(--sans); padding: 10px 12px; border-radius: 10px;
+    }
+    .campo input::placeholder { color: var(--muted); }
+    .campo button {
+      border: 0; cursor: pointer; border-radius: 10px; padding: 0 18px;
+      font: 600 14px/1 var(--sans); color: var(--bg); background: var(--ink);
+    }
+    .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; margin-top: 72px; background: var(--line); border: 1px solid var(--line); }
+    .cifras div { background: var(--bg); padding: 22px 20px; }
+    .cifras b { display: block; font: 400 44px/1 var(--serif); }
+    .cifras span { font-size: 13px; color: var(--muted); }
+
+    .lista { list-style: none; padding: 0; margin: 48px 0 0; border-top: 1px solid var(--line); counter-reset: n; }
+    .lista li {
+      counter-increment: n;
+      display: grid; grid-template-columns: 56px 1fr auto; gap: 8px 20px; align-items: baseline;
+      padding: 22px 0; border-bottom: 1px solid var(--line);
+    }
+    .lista li::before { content: counter(n, decimal-leading-zero); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .lista h3 { margin: 0; font: 400 clamp(24px, 3vw, 34px)/1.1 var(--serif); }
+    .lista p { margin: 4px 0 0; color: var(--muted); font-size: 15px; grid-column: 2; }
+    .lista .dato { grid-column: -2; grid-row: 1 / span 2; align-self: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+    .lista li::before { grid-row: 1 / span 2; }
+    .lista .dato b { display: block; font: 400 30px/1 var(--serif); color: var(--ink); }
+
+    .ranking li { grid-template-columns: 56px 52px 1fr auto; }
+    .ranking p { grid-column: 3; }
+    .monograma {
+      width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+      border: 1px solid var(--line); font: 400 20px/1 var(--serif); align-self: center;
+      background: oklch(1 0 0 / 0.06);
+    }
+    .ranking .monograma { grid-row: span 2; }
+
+    .pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 32px; margin-top: 56px; }
+    .pasos div { border-top: 1px solid var(--ink); padding-top: 16px; }
+    .pasos b { font: 400 22px/1.2 var(--serif); display: block; }
+    .pasos span { color: var(--muted); font-size: 15px; }
+    .dias { display: flex; gap: 8px; margin-top: 48px; overflow-x: auto; padding: 4px 2px 8px; }
+    .dia {
+      flex: none; width: 76px; padding: 14px 0; text-align: center; cursor: pointer;
+      border: 1px solid var(--line); border-radius: 14px; background: var(--field); color: inherit; font: inherit;
+    }
+    .dia small { display: block; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    .dia b { font: 400 30px/1.1 var(--serif); }
+    .dia[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+    .dia[aria-pressed="true"] small { color: inherit; opacity: 0.7; }
+
+    /* ---------- La transición: lente que baja y enfoca ---------- */
+    @property --lente-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+    @property --lente-y { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+    /* El panel común de la galería no participa en la transición */
+    .g-panel { view-transition-name: g-panel; }
+    .g-pill { view-transition-name: g-pill; }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) { mix-blend-mode: normal; animation-fill-mode: both; }
+
+    ::view-transition-old(root) {
+      animation: desenfoque 1.1s cubic-bezier(0.4, 0, 0.2, 1) both;
+      transform-origin: var(--x0) var(--yf);
+    }
+    ::view-transition-new(root) {
+      animation: lente 1.1s cubic-bezier(0.62, 0.02, 0.2, 1) both;
+      transform-origin: var(--x0) var(--yf);
+      /* Borde suave: el 30 % exterior del radio es un degradado */
+      -webkit-mask-image: radial-gradient(circle at var(--x0) var(--lente-y), #000 calc(var(--lente-r) * 0.7 - 6px), transparent var(--lente-r));
+              mask-image: radial-gradient(circle at var(--x0) var(--lente-y), #000 calc(var(--lente-r) * 0.7 - 6px), transparent var(--lente-r));
+    }
+    @keyframes desenfoque {
+      0%   { filter: blur(0); scale: 1; }
+      35%  { filter: blur(5px) brightness(0.97); scale: 0.992; }
+      100% { filter: blur(10px) brightness(0.94); scale: 0.98; }
+    }
+    @keyframes lente {
+      0%   { --lente-r: 0px;                     --lente-y: var(--y0); filter: blur(14px); scale: 1.035; }
+      35%  { --lente-r: calc(var(--rf) * 0.12);  --lente-y: calc(var(--y0) + (var(--yf) - var(--y0)) * 0.75); filter: blur(7px); }
+      100% { --lente-r: var(--rf);               --lente-y: var(--yf); filter: blur(0); scale: 1; }
+    }
+
+    /* Sin View Transitions: fundido con desenfoque del panel nuevo */
+    .aparece { animation: aparece 0.6s cubic-bezier(0.2, 0.7, 0, 1) both; }
+    @keyframes aparece { from { opacity: 0; filter: blur(8px); } }
+    html.sin-vt body { transition: background-color 0.6s ease, color 0.6s ease; }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root) { animation: fundido-sale 0.2s linear both; }
+      ::view-transition-new(root) { animation: fundido-entra 0.2s linear both; -webkit-mask-image: none; mask-image: none; }
+      .aparece { animation: fundido-entra 0.2s linear both; }
+      html.sin-vt body { transition: none; }
+    }
+    @keyframes fundido-sale { to { opacity: 0; } }
+    @keyframes fundido-entra { from { opacity: 0; } }
+
+    @media (max-width: 640px) {
+      .barra { gap: 14px; padding-block: 14px; }
+      [role="tablist"] { width: 100%; justify-content: space-between; }
+      [role="tab"] { padding: 10px 11px; font-size: 13px; }
+      [role="tab"] i { display: none; }
+      .lista li, .ranking li { grid-template-columns: 36px 1fr auto; }
+      .ranking .monograma { display: none; }
+      .ranking p { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <div class="grano" aria-hidden="true"></div>
+
+  <header class="barra">
+    <a class="marca" href="#" aria-label="Óseo, inicio">
+      <!-- Árbol de Andry: el símbolo clásico de la ortopedia (tronco torcido atado a un tutor recto) -->
+      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+        <circle cx="20" cy="20" r="18.6" stroke-width="1"/>
+        <path d="M25 8.5V32" stroke-width="1.5"/>
+        <path d="M17.5 32c-.4-5.6 5.4-6.6 4.9-12.2-.4-4.5-4.6-5.4-4-10.6" stroke-width="2.1"/>
+        <path d="M21.6 24.2l3.4-.6M21.9 16.6l3.1-.2" stroke-width="1"/>
+        <path d="M18.5 12.4c-2.2-.6-3.6-2-4.1-3.6M19 14.6c1.9-1 3-2.4 3.1-4" stroke-width="1.1"/>
+        <path d="M12.5 32h15" stroke-width="1"/>
+      </svg>
+      <span><b>Óseo</b><small>Ortopedia y trauma</small></span>
+    </a>
+    <div role="tablist" aria-label="Secciones">
+      <button role="tab" id="t-inicio" aria-controls="p-inicio" aria-selected="true" data-seccion="inicio" data-color="#f6f6f3"><i style="background:#f6f6f3"></i>Inicio</button>
+      <button role="tab" id="t-casos" aria-controls="p-casos" aria-selected="false" tabindex="-1" data-seccion="casos" data-color="#9b2a26"><i style="background:#9b2a26"></i>Casos</button>
+      <button role="tab" id="t-top" aria-controls="p-top" aria-selected="false" tabindex="-1" data-seccion="top" data-color="#1f3a7a"><i style="background:#1f3a7a"></i>Top</button>
+      <button role="tab" id="t-consulta" aria-controls="p-consulta" aria-selected="false" tabindex="-1" data-seccion="consulta" data-color="#24272d"><i style="background:#24272d"></i>Consulta</button>
+    </div>
+  </header>
+
+  <main>
+    <section role="tabpanel" id="p-inicio" aria-labelledby="t-inicio">
+      <p class="ceja">Ortopedia y traumatología</p>
+      <h1>Del dolor al <em>diagnóstico</em>, con criterio.</h1>
+      <p class="intro">Describe lo que sientes; te orientamos sobre la lesión probable y el especialista más fiable cerca de ti. Texto de relleno para la plantilla.</p>
+      <form class="campo" onsubmit="event.preventDefault()">
+        <label for="malestar" class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Describe tu malestar</label>
+        <input id="malestar" placeholder="Me duele la muñeca desde que caí apoyando la mano…" autocomplete="off">
+        <button type="submit">Interpretar</button>
+      </form>
+      <div class="cifras">
+        <div><b>412</b><span>especialistas verificados</span></div>
+        <div><b>1 842</b><span>Elo ZarAr más alto de la zona</span></div>
+        <div><b>48 h</b><span>primera cita disponible</span></div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="p-casos" aria-labelledby="t-casos" hidden>
+      <p class="ceja">Casos frecuentes</p>
+      <h2>Lo que más <em>vemos</em> en consulta.</h2>
+      <ol class="lista">
+        <li><h3>Fractura distal de radio</h3><span class="dato"><b>18 %</b>de las urgencias</span><p>Caída con la mano extendida. Dolor y deformidad en «dorso de tenedor».</p></li>
+        <li><h3>Esguince de tobillo</h3><span class="dato"><b>15 %</b>de las urgencias</span><p>Inversión del pie al pisar mal. Inflamación lateral y dificultad para apoyar.</p></li>
+        <li><h3>Rotura del ligamento cruzado anterior</h3><span class="dato"><b>7 %</b>de las lesiones deportivas</span><p>Giro brusco con el pie fijo. Chasquido, derrame y sensación de inestabilidad.</p></li>
+        <li><h3>Fractura de cadera</h3><span class="dato"><b>5 %</b>en mayores de 65</span><p>Caída de baja energía sobre hueso osteoporótico. Requiere cirugía temprana.</p></li>
+      </ol>
+    </section>
+
+    <section role="tabpanel" id="p-top" aria-labelledby="t-top" hidden>
+      <p class="ceja">Top doctores · Elo ZarAr</p>
+      <h2>Los más <em>fiables</em> de tu zona.</h2>
+      <ol class="lista ranking">
+        <li><span class="monograma">EA</span><h3>Dra. Elena Aragón</h3><span class="dato"><b>1 842</b>Elo ZarAr</span><p>Mano y muñeca · 312 casos resueltos · 41 casos especiales</p></li>
+        <li><span class="monograma">RZ</span><h3>Dr. Rodrigo Zárate</h3><span class="dato"><b>1 796</b>Elo ZarAr</span><p>Rodilla y deporte · 287 casos resueltos · 36 casos especiales</p></li>
+        <li><span class="monograma">MV</span><h3>Dra. Marta Vidal</h3><span class="dato"><b>1 731</b>Elo ZarAr</span><p>Columna · 198 casos resueltos · 22 casos especiales</p></li>
+        <li><span class="monograma">JO</span><h3>Dr. Julián Ortega</h3><span class="dato"><b>1 688</b>Elo ZarAr</span><p>Cadera y pelvis · 254 casos resueltos · 19 casos especiales</p></li>
+      </ol>
+    </section>
+
+    <section role="tabpanel" id="p-consulta" aria-labelledby="t-consulta" hidden>
+      <p class="ceja">Consulta y cita</p>
+      <h2>Agenda una <em>valoración</em>.</h2>
+      <div class="pasos">
+        <div><b>01 · Describe</b><span>Síntomas, desde cuándo y cómo ocurrió.</span></div>
+        <div><b>02 · Elige</b><span>Especialista según su Elo ZarAr y cercanía.</span></div>
+        <div><b>03 · Confirma</b><span>Presencial o por videollamada.</span></div>
+      </div>
+      <div class="dias" role="group" aria-label="Días disponibles">
+        <button class="dia" aria-pressed="true"><small>Lun</small><b>14</b></button>
+        <button class="dia" aria-pressed="false"><small>Mar</small><b>15</b></button>
+        <button class="dia" aria-pressed="false"><small>Mié</small><b>16</b></button>
+        <button class="dia" aria-pressed="false"><small>Jue</small><b>17</b></button>
+        <button class="dia" aria-pressed="false"><small>Vie</small><b>18</b></button>
+        <button class="dia" aria-pressed="false"><small>Sáb</small><b>19</b></button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const raiz = document.documentElement;
+    const pestanas = [...document.querySelectorAll('[role="tab"]')];
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+    if (!document.startViewTransition) raiz.classList.add('sin-vt');
+
+    function mostrar(tab) {
+      for (const t of pestanas) {
+        const activa = t === tab;
+        t.setAttribute('aria-selected', activa);
+        t.tabIndex = activa ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !activa;
+      }
+      raiz.dataset.seccion = tab.dataset.seccion;
+      meta.content = tab.dataset.color;
+      scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    function ir(tab) {
+      if (tab.getAttribute('aria-selected') === 'true') return;
+
+      // Geometría de la lente: nace en el centro de la pestaña y baja hasta el centro de la ventana.
+      const r = tab.getBoundingClientRect();
+      const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+      const yf = innerHeight * 0.55;
+      const lejos = Math.hypot(Math.max(x0, innerWidth - x0), Math.max(yf, innerHeight - yf));
+      raiz.style.setProperty('--x0', x0 + 'px');
+      raiz.style.setProperty('--y0', y0 + 'px');
+      raiz.style.setProperty('--yf', yf + 'px');
+      raiz.style.setProperty('--rf', (lejos / 0.7 + 40) + 'px'); // el núcleo opaco (70 %) cubre la ventana
+
+      if (!document.startViewTransition) {
+        mostrar(tab);
+        const panel = document.getElementById(tab.getAttribute('aria-controls'));
+        panel.classList.remove('aparece'); void panel.offsetWidth; panel.classList.add('aparece');
+        return;
+      }
+      document.startViewTransition(() => mostrar(tab));
+    }
+
+    for (const t of pestanas) t.addEventListener('click', () => ir(t));
+
+    // Teclado: flechas, Inicio y Fin mueven el foco y activan la pestaña (patrón ARIA de pestañas).
+    document.querySelector('[role="tablist"]').addEventListener('keydown', (e) => {
+      const i = pestanas.indexOf(document.activeElement);
+      if (i < 0) return;
+      let j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % pestanas.length;
+      if (e.key === 'ArrowLeft') j = (i - 1 + pestanas.length) % pestanas.length;
+      if (e.key === 'Home') j = 0;
+      if (e.key === 'End') j = pestanas.length - 1;
+      if (j === null) return;
+      e.preventDefault();
+      pestanas[j].focus();
+      ir(pestanas[j]);
+    });
+
+    // Selector de días (solo relleno de la plantilla).
+    document.querySelector('.dias').addEventListener('click', (e) => {
+      const b = e.target.closest('.dia');
+      if (!b) return;
+      for (const d of document.querySelectorAll('.dia')) d.setAttribute('aria-pressed', d === b);
+    });
+  </script>
+</body>
+</html>

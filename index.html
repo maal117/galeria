@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galería de efectos · catálogo</title>
+  <meta name="description" content="Catálogo de demos de efectos web: cada entrada es un archivo independiente con su técnica y su soporte.">
+  <meta name="color-scheme" content="light">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <style>
+    :root {
+      --papel: oklch(0.975 0.008 85);
+      --tinta: oklch(0.22 0.02 258);
+      --tenue: oklch(0.47 0.015 258);
+      --linea: oklch(0.22 0.02 258 / 0.14);
+      --acento: oklch(0.47 0.16 25);
+      --azul: oklch(0.42 0.12 258);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+      --ancho: 1120px;
+      --gutter: clamp(20px, 5vw, 56px);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--papel);
+      color: var(--tinta);
+      font: 16px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Grano de papel: ruido SVG procedural, fijo y sin coste de animación */
+    body::before {
+      content: "";
+      position: fixed; inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.45;
+      mix-blend-mode: multiply;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.33 0 0 0 0 0.3 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    .envoltura {
+      position: relative; z-index: 1;
+      max-width: calc(var(--ancho) + 2 * var(--gutter));
+      margin: 0 auto;
+      padding: 0 var(--gutter);
+    }
+
+    /* Cabecera modesta */
+    header.cab {
+      padding: clamp(48px, 9vw, 104px) 0 clamp(28px, 5vw, 48px);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: end;
+      gap: 24px 40px;
+      border-bottom: 1px solid var(--tinta);
+    }
+    .antetitulo {
+      margin: 0 0 14px;
+      font: 600 12px/1 var(--sans);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--tenue);
+    }
+    h1 {
+      margin: 0;
+      font: 400 clamp(44px, 7vw, 76px)/0.95 var(--serif);
+      letter-spacing: -0.015em;
+    }
+    h1 em { font-style: italic; color: var(--acento); }
+    .intro {
+      margin: 18px 0 0;
+      max-width: 52ch;
+      color: var(--tenue);
+    }
+    .herramientas {
+      display: grid;
+      gap: 10px;
+      justify-items: end;
+      min-width: 240px;
+    }
+    .cuenta {
+      margin: 0;
+      font: 13px/1 var(--mono);
+      color: var(--tenue);
+      font-variant-numeric: tabular-nums;
+    }
+    .buscador { position: relative; width: 100%; }
+    .buscador label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+    .buscador input {
+      width: 100%;
+      appearance: none;
+      font: 15px/1.2 var(--sans);
+      color: var(--tinta);
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--linea);
+      padding: 8px 0 8px 24px;
+      border-radius: 0;
+    }
+    .buscador svg {
+      position: absolute; left: 0; top: 50%;
+      translate: 0 -50%;
+      width: 15px; height: 15px;
+      stroke: var(--tenue); fill: none; stroke-width: 1.5;
+    }
+    .buscador input::placeholder { color: var(--tenue); opacity: 0.8; }
+    .buscador input:focus-visible {
+      outline: none;
+      border-bottom-color: var(--tinta);
+      box-shadow: 0 1px 0 0 var(--tinta);
+    }
+
+    /* Catálogo */
+    ol.catalogo {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .catalogo > li { border-bottom: 1px solid var(--linea); }
+    .catalogo > li[hidden] { display: none; }
+    .entrada {
+      position: relative;
+      display: grid;
+      grid-template-columns: 76px minmax(0, 1.25fr) minmax(0, 1fr) 28px;
+      gap: 0 clamp(20px, 3vw, 40px);
+      padding: 30px 0 32px;
+      color: inherit;
+      text-decoration: none;
+      outline: none;
+    }
+    .entrada::before {
+      /* fondo del hover: aparece desde la izquierda, sin rebotes */
+      content: "";
+      position: absolute;
+      inset: 0 calc(-1 * min(var(--gutter), 24px));
+      background: oklch(0.22 0.02 258 / 0.035);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 420ms cubic-bezier(.2, .7, .1, 1);
+      z-index: -1;
+    }
+    .entrada:hover::before { transform: scaleX(1); }
+    .entrada:focus-visible {
+      outline: 2px solid var(--azul);
+      outline-offset: 4px;
+      border-radius: 2px;
+    }
+    .num {
+      font: italic 400 44px/0.9 var(--serif);
+      color: var(--tenue);
+      font-variant-numeric: lining-nums tabular-nums;
+      transition: color 300ms ease;
+    }
+    .entrada:hover .num, .entrada:focus-visible .num { color: var(--acento); }
+    .titulo {
+      margin: 0 0 10px;
+      font: 400 clamp(25px, 2.6vw, 31px)/1.1 var(--serif);
+      letter-spacing: -0.005em;
+      text-wrap: balance;
+    }
+    .titulo span {
+      background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+      transition: background-size 500ms cubic-bezier(.2, .7, .1, 1);
+    }
+    .entrada:hover .titulo span, .entrada:focus-visible .titulo span { background-size: 100% 1px; }
+    .desc {
+      margin: 0;
+      color: oklch(0.32 0.018 258);
+      text-wrap: pretty;
+    }
+    dl.ficha {
+      margin: 4px 0 0;
+      display: grid;
+      gap: 14px;
+      font-size: 14px;
+      line-height: 1.5;
+      align-content: start;
+    }
+    .ficha div { display: grid; gap: 3px; align-content: start; }
+    .ficha dt {
+      font: 600 11px/1.2 var(--sans);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--tenue);
+    }
+    .ficha dd { margin: 0; text-wrap: pretty; }
+    .ficha .tec dd { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--azul); }
+    .flecha {
+      align-self: start;
+      margin-top: 6px;
+      width: 22px; height: 22px;
+      stroke: var(--tinta); fill: none; stroke-width: 1.4;
+      transition: transform 420ms cubic-bezier(.2, .7, .1, 1);
+    }
+    .entrada:hover .flecha, .entrada:focus-visible .flecha { transform: translateX(5px); }
+
+    .vacio {
+      padding: 40px 0;
+      color: var(--tenue);
+      font: italic 22px/1.3 var(--serif);
+    }
+    .vacio[hidden] { display: none; }
+
+    footer.pie {
+      padding: 36px 0 64px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px 32px;
+      font-size: 13.5px;
+      color: var(--tenue);
+    }
+    footer.pie p { margin: 0; max-width: 62ch; }
+    footer.pie kbd {
+      font: 12px var(--mono);
+      padding: 1px 5px;
+      border: 1px solid var(--linea);
+      border-radius: 4px;
+      background: oklch(1 0 0 / 0.5);
+    }
+
+    /* 720 px y similares: ficha bajo la descripción */
+    @media (max-width: 900px) {
+      header.cab { grid-template-columns: 1fr; }
+      .herramientas { justify-items: start; min-width: 0; max-width: 420px; }
+      .entrada { grid-template-columns: 60px minmax(0, 1fr) 24px; }
+      .num { font-size: 38px; }
+      dl.ficha {
+        grid-column: 2 / 3;
+        grid-row: 2;
+        margin-top: 18px;
+        padding-top: 16px;
+        border-top: 1px dashed var(--linea);
+        grid-template-columns: 1fr 1fr;
+        gap: 14px 28px;
+      }
+      .flecha { grid-column: 3; grid-row: 1; }
+    }
+    /* 400 px: todo en una columna */
+    @media (max-width: 560px) {
+      .entrada { grid-template-columns: minmax(0, 1fr) 22px; padding: 24px 0 26px; }
+      .num { grid-column: 1; grid-row: 1; font-size: 30px; margin-bottom: 10px; }
+      .flecha { grid-column: 2; grid-row: 1; margin-top: 2px; }
+      .cuerpo { grid-column: 1 / -1; grid-row: 2; }
+      dl.ficha { grid-column: 1 / -1; grid-row: 3; grid-template-columns: 1fr; }
+      .titulo { font-size: 26px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .entrada::before, .num, .titulo span, .flecha { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="envoltura">
+    <header class="cab">
+      <div>
+        <p class="antetitulo">Diseño web · galería de efectos</p>
+        <h1>Catálogo <em>de efectos</em></h1>
+        <p class="intro">Cada entrada es una demo independiente que se puede copiar tal cual. Dentro, el panel inferior explica la técnica y el botón «Ver código» muestra el archivo completo.</p>
+      </div>
+      <div class="herramientas">
+        <p class="cuenta" id="cuenta" aria-live="polite">8 demos</p>
+        <div class="buscador">
+          <label for="filtro">Filtrar efectos</label>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5"/></svg>
+          <input id="filtro" type="search" placeholder="Filtrar por nombre o técnica" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <ol class="catalogo" id="catalogo">
+        <li>
+          <a class="entrada" href="efectos/01-lente-transicion.html">
+            <span class="num" aria-hidden="true">01</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Lente de microscopio</span></h2>
+              <p class="desc">Cambio de sección con la View Transitions API: la vista anterior se desenfoca y la nueva baja desde la pestaña pulsada dentro de una lente circular de borde suave que crece hasta cubrir la página y enfoca como un microscopio.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>View Transitions (mismo documento) + @property + mask-image radial</dd></div>
+              <div><dt>Soporte</dt><dd>Chrome/Edge 111+, Safari 18+, Firefox 144+. Sin la API: fundido con desenfoque. Con «reducir movimiento»: fundido rápido.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/02-revelado-scroll.html">
+            <span class="num" aria-hidden="true">02</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Revelado con scroll en CSS puro</span></h2>
+              <p class="desc">Ensayo editorial: barra de progreso de lectura con scroll(), textos y láminas que aparecen con view() y un índice lateral que se marca con líneas temporales con nombre. Sin soporte, lo mismo con IntersectionObserver.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>animation-timeline: scroll() / view(), view-timeline + timeline-scope, @supports, IntersectionObserver de respaldo</dd></div>
+              <div><dt>Soporte</dt><dd>CSS: Chrome/Edge 115+, Safari 26+, Firefox 159+. Resto: respaldo con IntersectionObserver.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/03-texto-cinetico.html">
+            <span class="num" aria-hidden="true">03</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Texto cinético editorial</span></h2>
+              <p class="desc">Portada en la que cada línea sube desde su máscara (SplitText) y, más abajo, un titular fijado que se rellena palabra a palabra al ritmo del scroll (ScrollTrigger con scrub).</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>GSAP 3.15.1 + SplitText (mask: lines, autoSplit) + ScrollTrigger (pin, scrub) + gsap.matchMedia</dd></div>
+              <div><dt>Soporte</dt><dd>Todos los navegadores actuales. Con «reducir movimiento» el texto aparece entero y sin fijar.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/04-vidrio-liquido.html">
+            <span class="num" aria-hidden="true">04</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Vidrio líquido</span></h2>
+              <p class="desc">Tarjeta de vidrio que refracta lo que tiene detrás: un mapa de desplazamiento generado en canvas dobla el fondo en el bisel y separa ligeramente los canales de color. Arrástrala (o muévela con las flechas) para ver cómo curva las líneas.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>backdrop-filter con filtro SVG (feImage + feDisplacementMap por canal) · respaldo con blur + saturate</dd></div>
+              <div><dt>Soporte</dt><dd>Refracción: Chrome/Edge (el filtro SVG en backdrop-filter solo lo pinta Chromium). Safari y Firefox: vidrio esmerilado con blur.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/05-gradiente-grano.html">
+            <span class="num" aria-hidden="true">05</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Gradiente vivo con grano</span></h2>
+              <p class="desc">Fondo generativo: ruido fractal con el dominio deformado dos veces (técnica de Íñigo Quílez), paleta sobria azul, carmesí y marfil, y grano de película en el propio shader. Se pausa fuera de pantalla y limita la resolución.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>WebGL2 sin librerías (un triángulo a pantalla completa + fragment shader), IntersectionObserver, visibilitychange</dd></div>
+              <div><dt>Soporte</dt><dd>WebGL2: todos los navegadores actuales. Sin WebGL2: degradado CSS. Con «reducir movimiento»: un fotograma fijo.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/06-antes-despues.html">
+            <span class="num" aria-hidden="true">06</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Antes y después, con anotaciones</span></h2>
+              <p class="desc">Comparador accesible de dos radiografías (fractura y osteosíntesis) que se maneja con el puntero o el teclado, y una lámina anotada con puntos numerados, líneas guía y notas emergentes. Las radiografías se dibujan en canvas: no hay imágenes externas.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>input range + clip-path · canvas 2D procedural · Popover API + anchor positioning (con respaldo en JS) · SVG para las líneas guía</dd></div>
+              <div><dt>Soporte</dt><dd>Todos los navegadores actuales. Anchor positioning: Chrome 125+, Safari 26+, Firefox 147+; sin él, la nota se coloca con JavaScript.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/20-secuencia-scroll.html">
+            <span class="num" aria-hidden="true">20</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Secuencia de imágenes con scroll (estilo Apple)</span></h2>
+              <p class="desc">Un canvas fijo pinta 140 fotogramas WebP según el scroll, con alcance suave, carga de grueso a fino con progreso visible y solo una ventana de fotogramas decodificada en memoria. Cuatro textos aparecen y se van como un recorrido guiado.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>Canvas 2D + createImageBitmap, position: sticky, scroll nativo + requestAnimationFrame, IntersectionObserver; material generado con herramientas/video_a_secuencia.py</dd></div>
+              <div><dt>Soporte</dt><dd>Chrome/Edge, Firefox y Safari actuales (createImageBitmap con Blob: Safari 15+). Con «reducir movimiento» o sin JS: póster y textos estáticos.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+        <li>
+          <a class="entrada" href="efectos/21-video-scroll.html">
+            <span class="num" aria-hidden="true">21</span>
+            <div class="cuerpo">
+              <h2 class="titulo"><span>Vídeo con scroll (currentTime)</span></h2>
+              <p class="desc">La misma historia que la demo 20, pero moviendo video.currentTime de un MP4 H.264 todo-intra (140 fotogramas clave, 5 MB). El vídeo se descarga entero como Blob con progreso real, así se puede buscar aunque el servidor no acepte peticiones Range.</p>
+            </div>
+            <dl class="ficha">
+              <div class="tec"><dt>Técnica</dt><dd>&lt;video muted playsinline&gt; + fetch/Blob, currentTime con búsquedas agrupadas, requestVideoFrameCallback (o evento seeked), position: sticky, scroll nativo + requestAnimationFrame</dd></div>
+              <div><dt>Soporte</dt><dd>requestVideoFrameCallback: Chrome 83+, Safari 15.4+, Firefox 132+; sin él se usa el evento seeked. Si el vídeo no se puede reproducir, queda el póster y un aviso.</dd></div>
+            </dl>
+            <svg class="flecha" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 11h15M12 5l6 6-6 6"/></svg>
+          </a>
+        </li>
+      </ol>
+      <p class="vacio" id="vacio" hidden>Ningún efecto coincide con el filtro.</p>
+    </main>
+
+    <footer class="pie">
+      <p>Los archivos viven en <code>galeria/efectos/</code>. Para añadir uno, copia <code>_base/plantilla-demo.html</code>, rellena sus metas <code>demo:*</code> y añade aquí su entrada.</p>
+      <p>Pulsa <kbd>/</kbd> para filtrar.</p>
+    </footer>
+  </div>
+
+  <script>
+    // Filtro sencillo sobre el texto de cada entrada (sin acentos ni mayúsculas).
+    (function () {
+      const input = document.getElementById('filtro');
+      const items = Array.from(document.querySelectorAll('#catalogo > li'));
+      const cuenta = document.getElementById('cuenta');
+      const vacio = document.getElementById('vacio');
+      const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const textos = items.map((li) => norm(li.textContent));
+      const total = items.length;
+
+      function aplicar() {
+        const terminos = norm(input.value.trim()).split(/\s+/).filter(Boolean);
+        let visibles = 0;
+        items.forEach((li, i) => {
+          const ok = terminos.every((t) => textos[i].includes(t));
+          li.hidden = !ok;
+          if (ok) visibles++;
+        });
+        vacio.hidden = visibles !== 0;
+        cuenta.textContent = terminos.length
+          ? `${visibles} de ${total} demos`
+          : `${total} demos`;
+      }
+      input.addEventListener('input', aplicar);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === '/' && document.activeElement !== input && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          input.focus();
+        } else if (e.key === 'Escape' && document.activeElement === input && input.value) {
+          input.value = '';
+          aplicar();
+        }
+      });
+      aplicar();
+    })();
+  </script>
+</body>
+</html>

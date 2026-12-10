@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vidrio líquido · tarjeta con refracción</title>
+  <meta name="demo:titulo" content="Vidrio líquido">
+  <meta name="demo:descripcion" content="Tarjeta de vidrio que refracta lo que tiene detrás: un mapa de desplazamiento generado en canvas dobla el fondo en el bisel y separa ligeramente los canales de color. Arrástrala (o muévela con las flechas) para ver cómo curva las líneas.">
+  <meta name="demo:tecnica" content="backdrop-filter con filtro SVG (feImage + feDisplacementMap por canal) · respaldo con blur + saturate">
+  <meta name="demo:soporte" content="Refracción: Chrome/Edge (el filtro SVG en backdrop-filter solo lo pinta Chromium). Safari y Firefox: vidrio esmerilado con blur.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <style>
+    :root {
+      --fondo: oklch(0.17 0.02 262);
+      --marfil: oklch(0.96 0.01 85);
+      --gris: oklch(0.74 0.015 262);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { background: var(--fondo); color: var(--marfil); font: 15px/1.5 var(--sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
+    :focus-visible { outline: 2px solid oklch(0.85 0.1 85); outline-offset: 4px; }
+
+    /* ---------- Fondo rico (todo CSS/SVG) ---------- */
+    .escena { position: fixed; inset: 0; overflow: hidden; }
+    .orbe { position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.9; }
+    .o1 { width: 58vmax; height: 58vmax; left: -12vmax; top: -18vmax; background: radial-gradient(circle, oklch(0.55 0.2 25), transparent 65%); }
+    .o2 { width: 52vmax; height: 52vmax; right: -14vmax; bottom: -20vmax; background: radial-gradient(circle, oklch(0.5 0.16 258), transparent 65%); }
+    .o3 { width: 30vmax; height: 30vmax; left: 46%; top: 30%; background: radial-gradient(circle, oklch(0.85 0.06 85 / 0.55), transparent 65%); }
+    @media (prefers-reduced-motion: no-preference) {
+      .o1 { animation: deriva1 26s ease-in-out infinite alternate; }
+      .o2 { animation: deriva2 32s ease-in-out infinite alternate; }
+      .o3 { animation: deriva1 22s ease-in-out infinite alternate-reverse; }
+    }
+    @keyframes deriva1 { to { translate: 12vw 10vh; scale: 1.1; } }
+    @keyframes deriva2 { to { translate: -14vw -8vh; scale: 0.92; } }
+
+    .reticula {
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(oklch(1 0 0 / 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, oklch(1 0 0 / 0.07) 1px, transparent 1px);
+      background-size: 64px 64px; background-position: -1px -1px;
+    }
+    .anillos { position: absolute; width: min(70vmin, 640px); aspect-ratio: 1; right: 6vw; top: 50%; translate: 0 -50%; opacity: 0.55; }
+    .gigante {
+      position: absolute; left: clamp(16px, 4vw, 56px); bottom: -0.16em; margin: 0;
+      font: italic 400 clamp(150px, 31vw, 520px)/0.8 var(--serif); letter-spacing: -0.04em;
+      color: oklch(0.96 0.01 85 / 0.92);
+    }
+    .cabecera { position: absolute; inset: 28px clamp(16px, 4vw, 56px) auto; display: flex; justify-content: space-between; gap: 16px; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gris); }
+    .tabla { position: absolute; right: clamp(16px, 4vw, 56px); top: 96px; width: 230px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--gris); border-top: 1px solid oklch(1 0 0 / 0.3); }
+    .tabla div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid oklch(1 0 0 / 0.14); }
+    .tabla b { font-weight: 500; color: var(--marfil); }
+
+    /* ---------- La tarjeta de vidrio ---------- */
+    .vidrio {
+      --x: 0px; --y: 0px;
+      position: fixed; left: 50%; top: 50%; z-index: 5;
+      width: min(400px, calc(100vw - 32px)); padding: 26px 26px 22px; border-radius: 30px;
+      translate: calc(-50% + var(--x)) calc(-50% + var(--y));
+      touch-action: none; cursor: grab; user-select: none;
+      color: var(--marfil);
+      background: linear-gradient(160deg, oklch(1 0 0 / 0.14), oklch(0.2 0.02 262 / 0.22) 55%, oklch(1 0 0 / 0.08));
+      box-shadow:
+        inset 0 1px 0 oklch(1 0 0 / 0.45),
+        inset 0 -1px 0 oklch(1 0 0 / 0.12),
+        inset 0 0 0 1px oklch(1 0 0 / 0.1),
+        0 30px 70px -24px oklch(0 0 0 / 0.6);
+      -webkit-backdrop-filter: blur(18px) saturate(1.6) brightness(1.06);
+              backdrop-filter: blur(18px) saturate(1.6) brightness(1.06);
+    }
+    .vidrio.refracta { -webkit-backdrop-filter: none; backdrop-filter: url(#vidrio-filtro) saturate(1.5) brightness(1.05); }
+    .vidrio:active { cursor: grabbing; }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .vidrio { background: oklch(0.3 0.03 262 / 0.92); }
+    }
+    .vidrio::before { /* brillo de borde (luz desde arriba a la izquierda) */
+      content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.2px; pointer-events: none;
+      background: linear-gradient(135deg, oklch(1 0 0 / 0.75), oklch(1 0 0 / 0.08) 32%, oklch(1 0 0 / 0) 55%, oklch(1 0 0 / 0.35));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor; mask-composite: exclude;
+    }
+    .vidrio header { display: flex; align-items: center; gap: 14px; }
+    .monograma { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; font: 400 22px/1 var(--serif); background: oklch(1 0 0 / 0.12); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.25); }
+    .vidrio h1 { margin: 0; font: 400 28px/1.05 var(--serif); }
+    .vidrio header p { margin: 2px 0 0; font-size: 13px; color: oklch(0.96 0.01 85 / 0.75); }
+    .elo { display: flex; align-items: baseline; justify-content: space-between; margin-top: 26px; padding-top: 16px; border-top: 1px solid oklch(1 0 0 / 0.18); }
+    .elo span { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.96 0.01 85 / 0.7); }
+    .elo b { font: 400 64px/0.9 var(--serif); letter-spacing: -0.02em; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 0; }
+    .stats div { padding: 10px 12px; border-radius: 14px; background: oklch(1 0 0 / 0.07); }
+    .stats dt { font-size: 11px; color: oklch(0.96 0.01 85 / 0.7); }
+    .stats dd { margin: 2px 0 0; font: 400 24px/1 var(--serif); }
+    .pista { margin: 16px 0 0; font-size: 12px; color: oklch(0.96 0.01 85 / 0.65); }
+
+    .interruptor {
+      position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 6;
+      font: 600 13px/1 var(--sans); padding: 12px 16px; border-radius: 999px; cursor: pointer;
+      color: var(--marfil); background: oklch(0.2 0.02 262 / 0.75); border: 1px solid oklch(1 0 0 / 0.2);
+    }
+    .interruptor[hidden] { display: none; }
+
+    @media (max-width: 700px) {
+      .tabla { display: none; }
+      .anillos { right: -20vw; }
+    }
+  </style>
+</head>
+<body>
+  <div class="escena" aria-hidden="true">
+    <div class="orbe o1"></div><div class="orbe o2"></div><div class="orbe o3"></div>
+    <div class="reticula"></div>
+    <svg class="anillos" viewBox="0 0 200 200" fill="none" stroke="oklch(0.96 0.01 85)">
+      <circle cx="100" cy="100" r="98" stroke-width="0.4"/>
+      <circle cx="100" cy="100" r="80" stroke-width="0.4"/>
+      <circle cx="100" cy="100" r="62" stroke-width="0.6"/>
+      <circle cx="100" cy="100" r="44" stroke-width="0.4"/>
+      <circle cx="100" cy="100" r="26" stroke-width="0.4"/>
+      <path d="M100 0v200M0 100h200" stroke-width="0.3"/>
+      <path d="M30 30l140 140M170 30L30 170" stroke-width="0.2"/>
+    </svg>
+    <div class="cabecera"><span>Óseo · Top doctores</span><span>Elo ZarAr</span></div>
+    <div class="tabla">
+      <div><span>01 Dra. E. Aragón</span><b>1 842</b></div>
+      <div><span>02 Dr. R. Zárate</span><b>1 796</b></div>
+      <div><span>03 Dra. M. Vidal</span><b>1 731</b></div>
+      <div><span>04 Dr. J. Ortega</span><b>1 688</b></div>
+      <div><span>05 Dra. L. Pons</span><b>1 652</b></div>
+      <div><span>06 Dr. A. Ferrer</span><b>1 609</b></div>
+    </div>
+    <p class="gigante">ZarAr</p>
+  </div>
+
+  <!-- Filtro de refracción: el mapa (feImage) lo genera el script según el tamaño de la tarjeta -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="vidrio-filtro" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="0" y="0" width="400" height="300">
+      <feImage id="mapa" x="0" y="0" width="400" height="300" preserveAspectRatio="none" result="mapa"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="suave"/>
+      <feDisplacementMap in="suave" in2="mapa" scale="70" xChannelSelector="R" yChannelSelector="G" result="dR"/>
+      <feDisplacementMap in="suave" in2="mapa" scale="64" xChannelSelector="R" yChannelSelector="G" result="dG"/>
+      <feDisplacementMap in="suave" in2="mapa" scale="58" xChannelSelector="R" yChannelSelector="G" result="dB"/>
+      <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+      <feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+      <feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+      <feBlend in="r" in2="g" mode="screen" result="rg"/>
+      <feBlend in="rg" in2="b" mode="screen"/>
+    </filter>
+  </svg>
+
+  <article class="vidrio" tabindex="0" role="group" aria-roledescription="tarjeta movible" aria-label="Dra. Elena Aragón, Elo ZarAr 1842" aria-describedby="pista">
+    <header>
+      <span class="monograma" aria-hidden="true">EA</span>
+      <div><h1>Dra. Elena Aragón</h1><p>Mano y muñeca · a 2,4 km</p></div>
+    </header>
+    <div class="elo"><span>Elo ZarAr</span><b>1 842</b></div>
+    <dl class="stats">
+      <div><dt>Casos exitosos</dt><dd>312</dd></div>
+      <div><dt>Especiales</dt><dd>41</dd></div>
+      <div><dt>Resolución</dt><dd>23 d</dd></div>
+    </dl>
+    <p class="pista" id="pista">Arrástrala o muévela con las flechas del teclado.</p>
+  </article>
+
+  <button class="interruptor" type="button" aria-pressed="true" hidden>Refracción: activada</button>
+
+  <script>
+    (() => {
+      const tarjeta = document.querySelector('.vidrio');
+      const boton = document.querySelector('.interruptor');
+      const filtro = document.getElementById('vidrio-filtro');
+      const mapa = document.getElementById('mapa');
+
+      // El filtro SVG dentro de backdrop-filter solo lo pinta Chromium; en el resto, vidrio esmerilado.
+      // (userAgentData solo existe en contextos seguros; si falta, se mira la cadena del agente).
+      const chromium = navigator.userAgentData
+        ? navigator.userAgentData.brands.some((b) => /Chromium/.test(b.brand))
+        : /(Chrome|Chromium)\/\d+/.test(navigator.userAgent) && !/Firefox\//.test(navigator.userAgent);
+
+      // Mapa de desplazamiento: rojo = x, verde = y; 128 = sin desplazamiento.
+      // En el bisel (borde redondeado) el fondo se dobla hacia dentro, como una lente convexa.
+      function generarMapa(w, h) {
+        const r = 30, bisel = Math.min(34, Math.min(w, h) / 4);
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(w, h);
+        const sdf = (x, y) => { // distancia con signo a un rectángulo redondeado (negativa dentro)
+          const qx = Math.abs(x - w / 2) - (w / 2 - r), qy = Math.abs(y - h / 2) - (h / 2 - r);
+          return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+        };
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const d = -sdf(x + 0.5, y + 0.5);           // profundidad dentro de la tarjeta
+            let dx = 0, dy = 0;
+            if (d > 0 && d < bisel) {
+              const nx = sdf(x + 1.5, y + 0.5) - sdf(x - 0.5, y + 0.5);
+              const ny = sdf(x + 0.5, y + 1.5) - sdf(x + 0.5, y - 0.5);
+              const len = Math.hypot(nx, ny) || 1;
+              const t = 1 - d / bisel;                  // 1 en el borde, 0 al final del bisel
+              const fuerza = t * t * (3 - 2 * t);       // curva suave
+              dx = -(nx / len) * fuerza; dy = -(ny / len) * fuerza;   // muestrea hacia dentro
+            }
+            const i = (y * w + x) * 4;
+            img.data[i] = 128 + dx * 127;
+            img.data[i + 1] = 128 + dy * 127;
+            img.data[i + 2] = 128;
+            img.data[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c.toDataURL();
+      }
+
+      let ultimo = '';
+      function ajustarFiltro() {
+        const w = Math.round(tarjeta.offsetWidth), h = Math.round(tarjeta.offsetHeight);
+        const clave = w + 'x' + h;
+        if (clave === ultimo || !w || !h) return;
+        ultimo = clave;
+        for (const el of [filtro, mapa]) { el.setAttribute('width', w); el.setAttribute('height', h); }
+        mapa.setAttribute('href', generarMapa(w, h));
+        // Forzar a Chromium a recoger el filtro nuevo.
+        if (tarjeta.classList.contains('refracta')) { tarjeta.classList.remove('refracta'); void tarjeta.offsetWidth; tarjeta.classList.add('refracta'); }
+      }
+
+      if (chromium) {
+        ajustarFiltro();
+        tarjeta.classList.add('refracta');
+        new ResizeObserver(ajustarFiltro).observe(tarjeta);
+        boton.hidden = false;
+        boton.addEventListener('click', () => {
+          const activa = tarjeta.classList.toggle('refracta');
+          boton.setAttribute('aria-pressed', activa);
+          boton.textContent = 'Refracción: ' + (activa ? 'activada' : 'desactivada');
+        });
+      }
+
+      // ---------- Mover la tarjeta: puntero y teclado ----------
+      let x = 0, y = 0;
+      const limitar = () => {
+        const mx = Math.max(0, (innerWidth - tarjeta.offsetWidth) / 2 - 8);
+        const my = Math.max(0, (innerHeight - tarjeta.offsetHeight) / 2 - 8);
+        x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y));
+        tarjeta.style.setProperty('--x', x + 'px');
+        tarjeta.style.setProperty('--y', y + 'px');
+      };
+      let inicio = null;
+      tarjeta.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        inicio = { px: e.clientX, py: e.clientY, x, y };
+        tarjeta.setPointerCapture(e.pointerId);
+      });
+      tarjeta.addEventListener('pointermove', (e) => {
+        if (!inicio) return;
+        x = inicio.x + e.clientX - inicio.px; y = inicio.y + e.clientY - inicio.py;
+        limitar();
+      });
+      const soltar = () => { inicio = null; };
+      tarjeta.addEventListener('pointerup', soltar);
+      tarjeta.addEventListener('pointercancel', soltar);
+      tarjeta.addEventListener('keydown', (e) => {
+        const paso = e.shiftKey ? 64 : 16;
+        const mov = { ArrowLeft: [-paso, 0], ArrowRight: [paso, 0], ArrowUp: [0, -paso], ArrowDown: [0, paso] }[e.key];
+        if (!mov) return;
+        e.preventDefault();
+        x += mov[0]; y += mov[1];
+        limitar();
+      });
+      addEventListener('resize', limitar);
+    })();
+  </script>
+</body>
+</html>

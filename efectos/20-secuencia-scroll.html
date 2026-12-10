@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secuencia con scroll · Un viaje de escala</title>
+  <meta name="demo:titulo" content="Secuencia de imágenes con scroll (estilo Apple)">
+  <meta name="demo:descripcion" content="Un canvas fijo pinta 140 fotogramas WebP según el scroll, con alcance suave, carga de grueso a fino con progreso visible y solo una ventana de fotogramas decodificada en memoria. Cuatro textos aparecen y se van como un recorrido guiado.">
+  <meta name="demo:tecnica" content="Canvas 2D + createImageBitmap, position: sticky, scroll nativo + requestAnimationFrame, IntersectionObserver; material generado con herramientas/video_a_secuencia.py">
+  <meta name="demo:soporte" content="Chrome/Edge, Firefox y Safari actuales (createImageBitmap con Blob: Safari 15+). Con «reducir movimiento» o sin JS: póster y textos estáticos.">
+  <link rel="preload" as="image" href="../medios/secuencia-demo/poster.webp" fetchpriority="high">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..500&display=swap">
+  <link rel="stylesheet" href="../_base/demo.css">
+  <script src="../_base/demo.js" defer></script>
+  <script>
+    // Antes de pintar: solo se activa el modo animado si hay JS y no se pide reducir movimiento.
+    // Sin la clase .animado la página muestra la versión estática (póster + textos en columna).
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('animado');
+  </script>
+  <style>
+    :root {
+      --noche: oklch(0.13 0.008 70);
+      --marfil: oklch(0.95 0.018 85);
+      --marfil-2: oklch(0.95 0.018 85 / 0.72);
+      --linea: oklch(0.95 0.018 85 / 0.18);
+      --oro: oklch(0.8 0.07 80);
+      --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--noche); }
+    body { margin: 0; color: var(--marfil); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-underline-offset: 0.2em; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--oro); outline-offset: 3px; border-radius: 2px; }
+
+    .saltar { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 8px 12px; background: var(--marfil); color: var(--noche); border-radius: 6px; text-decoration: none; font-weight: 600; }
+    .saltar:focus-visible { top: 16px; }
+
+    /* ── Escena: sección alta con un escenario sticky de una pantalla ───────────── */
+    .escena { position: relative; }
+    .animado .escena { height: 620vh; }   /* longitud del recorrido: ~1,5 pantallas por capítulo */
+    .lienzo { position: relative; overflow: hidden; background: var(--noche); }
+    .animado .lienzo { position: sticky; top: 0; height: 100vh; height: 100svh; }
+    .poster, canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .poster { object-fit: cover; }
+    canvas { opacity: 0; transition: opacity 0.6s ease; }
+    canvas.listo { opacity: 1; }
+    /* Velo: degradados para que el texto se lea sobre cualquier fotograma + grano muy leve */
+    .velo { position: absolute; inset: 0; pointer-events: none;
+      background:
+        linear-gradient(to top, oklch(0.1 0.01 70 / 0.88), oklch(0.1 0.01 70 / 0.5) 30%, transparent 60%),
+        linear-gradient(to bottom, oklch(0.1 0.01 70 / 0.55), transparent 22%); }
+    .velo::after { content: ""; position: absolute; inset: 0; opacity: 0.07; mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"); }
+
+    .cabecera { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+      padding: max(20px, env(safe-area-inset-top)) clamp(20px, 4vw, 48px) 0; font: 12px/1.4 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--marfil-2); }
+    .cabecera .marca { font: italic 22px/1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--marfil); }
+    .aumento { font-family: var(--mono); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .aumento b { font-weight: 400; color: var(--marfil); display: inline-block; min-width: 7ch; text-align: right; }
+
+    /* Capítulos: superpuestos en el mismo sitio; JS controla opacidad y desplazamiento */
+    .capitulos { list-style: none; margin: 0; padding: 0; text-shadow: 0 1px 18px oklch(0.1 0.01 70 / 0.7); }
+    .animado .capitulos { position: absolute; right: clamp(20px, 6vw, 96px); bottom: clamp(72px, 13vh, 140px); width: min(30rem, calc(100% - 40px)); }
+    .animado .capitulo { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; will-change: opacity, transform; }
+    .num { display: block; margin-bottom: 14px; font: 12px/1 var(--mono); letter-spacing: 0.16em; color: oklch(0.88 0.07 82); }
+    .capitulo h2 { margin: 0 0 12px; font: 400 clamp(38px, 6.2vw, 76px)/0.98 var(--serif); letter-spacing: -0.015em; text-wrap: balance; }
+    .capitulo h2 em { font-style: italic; color: var(--oro); }
+    .capitulo p { margin: 0; max-width: 34ch; color: var(--marfil-2); text-wrap: pretty; }
+
+    .pista { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; font: 11px/1 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: var(--marfil-2); display: none; }
+    .animado .pista { display: block; }
+    .pista::after { content: ""; display: block; width: 1px; height: 28px; margin: 10px auto 0; background: linear-gradient(var(--marfil-2), transparent); }
+
+    /* Regla de progreso (abajo) y carga (arriba): líneas finas, sin adornos */
+    .regla, .carga-barra { position: absolute; left: 0; right: 0; height: 1px; background: var(--linea); display: none; }
+    .regla { bottom: 0; }
+    .regla i, .carga-barra i { position: absolute; inset: 0; background: var(--marfil); transform-origin: 0 50%; transform: scaleX(0); }
+    .animado .regla { display: block; }
+    .carga { position: absolute; inset: 0 0 auto 0; display: none; }
+    .animado .carga { display: block; }
+    .animado .carga .carga-barra { display: block; top: 0; }
+    .carga-texto { position: absolute; top: 64px; left: 50%; translate: -50% 0; font: 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--marfil-2); white-space: nowrap; }
+    .carga { transition: opacity 0.8s ease 0.3s; }
+    .carga.hecho { opacity: 0; }
+
+    /* ── Cierre ─────────────────────────────────────────────────────────────── */
+    .cierre { padding: clamp(80px, 16vh, 160px) clamp(20px, 6vw, 96px) 140px; border-top: 1px solid var(--linea); }
+    .cierre h2 { margin: 0 0 20px; font: 400 clamp(34px, 5vw, 60px)/1 var(--serif); }
+    .cierre ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 28px 40px; max-width: 64rem; counter-reset: c; }
+    .cierre li { counter-increment: c; color: var(--marfil-2); font-size: 15px; }
+    .cierre li::before { content: "0" counter(c); display: block; font: 12px/1 var(--mono); color: var(--oro); letter-spacing: 0.16em; margin-bottom: 10px; }
+    .cierre li strong { color: var(--marfil); font-weight: 600; }
+    .cierre .sig { margin-top: 48px; }
+    code { font: 0.9em var(--mono); }
+
+    /* ── Versión estática: sin JS o con «reducir movimiento» ─────────────────── */
+    html:not(.animado) .lienzo { overflow: visible; }
+    html:not(.animado) .poster { position: relative; height: 72vh; min-height: 360px; }
+    html:not(.animado) .velo { bottom: auto; height: max(72vh, 360px); }
+    html:not(.animado) canvas { display: none; }
+    html:not(.animado) .aumento { display: none; }
+    html:not(.animado) .capitulos { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 40px; padding: 64px clamp(20px, 6vw, 96px) 24px; }
+    html:not(.animado) .capitulo h2 { font-size: clamp(32px, 4vw, 44px); }
+
+    @media (max-width: 640px) {
+      .animado .capitulos { left: 20px; right: 20px; width: auto; bottom: 84px; }
+      .cabecera { letter-spacing: 0.1em; }
+      .cabecera .etiqueta { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="saltar" href="#cierre">Saltar el recorrido</a>
+  <main>
+    <section class="escena" id="escena" aria-label="Recorrido guiado: un viaje de escala">
+      <div class="lienzo">
+        <img class="poster" src="../medios/secuencia-demo/poster.webp" width="1280" height="720"
+             alt="Conjunto de Mandelbrot en tonos sepia sobre fondo oscuro: una forma de corazón con bordes de filigrana.">
+        <canvas id="lienzo" aria-hidden="true"></canvas>
+        <div class="velo" aria-hidden="true"></div>
+
+        <div class="cabecera">
+          <span class="marca">Un viaje de escala</span>
+          <span class="etiqueta">Secuencia · 140 fotogramas</span>
+          <span class="aumento" aria-hidden="true">Aumento <b id="aumento">×1</b></span>
+        </div>
+
+        <ol class="capitulos">
+          <li class="capitulo" data-desde="0" data-hasta="0.15">
+            <span class="num">01 — 04</span>
+            <h2>Todo empieza con <em>una forma</em>.</h2>
+            <p>Una sola ecuación, repetida. Desplázate y el scroll hará de objetivo de microscopio.</p>
+          </li>
+          <li class="capitulo" data-desde="0.29" data-hasta="0.42">
+            <span class="num">02 — 04</span>
+            <h2>Cada borde <em>esconde</em> otro.</h2>
+            <p>Lo que parecía una línea es una costa. Cuanto más cerca, más detalle aparece.</p>
+          </li>
+          <li class="capitulo" data-desde="0.55" data-hasta="0.68">
+            <span class="num">03 — 04</span>
+            <h2>Espirales que se repiten <em>sin repetirse</em>.</h2>
+            <p>El valle del caballito de mar: la misma idea, nunca la misma figura.</p>
+          </li>
+          <li class="capitulo" data-desde="0.82" data-hasta="1">
+            <span class="num">04 — 04</span>
+            <h2>Más de cinco mil aumentos <em>en siete segundos</em>.</h2>
+            <p>Cada fotograma es una imagen WebP. Tu scroll decide cuál se pinta.</p>
+          </li>
+        </ol>
+
+        <div class="carga" id="carga" role="status" aria-live="polite">
+          <span class="carga-barra"><i id="cargaBarra"></i></span>
+          <span class="carga-texto" id="cargaTexto">Preparando…</span>
+        </div>
+        <div class="pista" id="pista" aria-hidden="true">Desplázate</div>
+        <div class="regla" aria-hidden="true"><i id="regla"></i></div>
+      </div>
+    </section>
+
+    <section class="cierre" id="cierre" tabindex="-1">
+      <h2>Cómo está hecho</h2>
+      <ol>
+        <li><strong>Vídeo → fotogramas.</strong> <code>video_a_secuencia.py</code> saca 140 WebP de 1280 px (20 fps, calidad 78), un póster y un <code>manifest.json</code> que esta página lee.</li>
+        <li><strong>Carga de grueso a fino.</strong> Primero el fotograma 1 y el último, luego la mitad, los cuartos… Se puede recorrer antes de que termine: se pinta el fotograma cargado más cercano.</li>
+        <li><strong>Memoria acotada.</strong> Los fotogramas se guardan comprimidos (Blob) y solo se decodifica una ventana alrededor del actual; los que salen se liberan con <code>bitmap.close()</code>.</li>
+        <li><strong>Movimiento con peso.</strong> El scroll fija un objetivo y el fotograma lo alcanza con un suavizado exponencial independiente de los fps. El bucle se duerme cuando llega o cuando la escena sale de pantalla.</li>
+      </ol>
+      <p class="sig">La misma historia con un MP4 todo-intra: <a href="21-video-scroll.html">vídeo con scroll</a>.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    /*
+     * ¿Por qué scroll nativo y no GSAP ScrollTrigger?
+     * Aquí todo depende de UN número (el progreso de la escena, 0–1). Con position: sticky
+     * no hace falta el «pin» de ScrollTrigger (que mete un espaciador y recalcula alturas),
+     * y un único bucle requestAnimationFrame mueve fotograma, textos, aumento y regla con el
+     * MISMO progreso suavizado, así que nunca se desincronizan. Sin dependencias ni CDN, y el
+     * bucle se detiene cuando no hay nada que hacer. GSAP compensa si la coreografía crece
+     * (muchas capas con timelines, Lenis, snapping por capítulos).
+     */
+    const BASE = '../medios/secuencia-demo/';
+    const AUMENTO_FINAL = 6000;          // el vídeo de muestra va de escala 3 a 0,0005 (×6000)
+    const SUAVIZADO_MS = 110;            // constante de tiempo del alcance (más = más «peso»)
+
+    const $ = (id) => document.getElementById(id);
+    const escena = $('escena'), canvas = $('lienzo'), ctx = canvas.getContext('2d', { alpha: false });
+    const carga = $('carga'), cargaBarra = $('cargaBarra'), cargaTexto = $('cargaTexto');
+    const regla = $('regla'), pista = $('pista'), aumento = $('aumento');
+    const capitulos = [...document.querySelectorAll('.capitulo')].map((el) => ({
+      el, desde: +el.dataset.desde, hasta: +el.dataset.hasta, o: -1,
+    }));
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const suave = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    const fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
+
+    // Si el usuario cambia «reducir movimiento» con la página abierta, se recarga en el modo correcto.
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => location.reload());
+
+    if (document.documentElement.classList.contains('animado')) iniciar().catch((e) => {
+      console.warn('Secuencia no disponible, queda el póster:', e);
+      cargaTexto.textContent = 'No se pudo cargar la secuencia';
+    });
+
+    async function iniciar() {
+      const man = await (await fetch(BASE + 'manifest.json')).json();
+
+      // ── Elegir juego de fotogramas y ventana según pantalla y memoria ───────────
+      const dpr = Math.min(devicePixelRatio || 1, 1.5);
+      const memoria = navigator.deviceMemory || 8;            // solo Chromium; otros → 8
+      const ahorro = navigator.connection?.saveData === true;
+      const tactil = matchMedia('(pointer: coarse)').matches;
+      // Ancho de fuente que realmente se ve con cover-fit (en píxeles del dispositivo).
+      const necesario = Math.max(innerWidth, innerHeight * man.width / man.height) * dpr;
+      const usarMovil = !!man.mobile && (ahorro || memoria <= 4 || necesario <= man.mobile.width * 1.15);
+      const juego = usarMovil
+        ? { ...man.mobile, dir: BASE + man.mobile.dir }
+        : { count: man.count, width: man.width, height: man.height, pattern: man.pattern, start: man.start, dir: BASE };
+      const n = juego.count;
+      // Fotogramas decodificados a cada lado del actual: ~3,7 MB cada uno a 1280×720.
+      const VENTANA = tactil || memoria <= 4 ? 10 : 24;
+      const ruta = (i) => juego.dir + juego.pattern.replace(/%0(\d+)d/, (_, d) => String(i + juego.start).padStart(+d, '0'));
+
+      const blobs = new Array(n);            // comprimidos (unos 9 MB en total)
+      const mapas = new Map();               // índice → ImageBitmap (solo la ventana)
+      const decodificando = new Set();
+
+      // ── Medidas cacheadas (sin leer el layout en cada fotograma) ────────────────
+      let arriba = 0, recorrido = 1;
+      const medir = () => {
+        arriba = escena.getBoundingClientRect().top + scrollY;
+        recorrido = Math.max(1, escena.offsetHeight - innerHeight);
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.imageSmoothingQuality = 'high';
+        dibujado = -1;
+      };
+      const progreso = () => clamp((scrollY - arriba) / recorrido, 0, 1);
+
+      // ── Carga: de grueso a fino, 6 peticiones a la vez ───────────────────────────
+      const orden = [];
+      const visto = new Set();
+      for (const i of [0, n - 1]) { orden.push(i); visto.add(i); }
+      for (let paso = 2 ** Math.floor(Math.log2(n)); paso >= 1; paso /= 2) {
+        for (let i = 0; i < n; i += paso) if (!visto.has(i)) { visto.add(i); orden.push(i); }
+      }
+      let cargados = 0, fallos = 0;
+      const mostrarCarga = () => {
+        cargaBarra.style.transform = `scaleX(${cargados / n})`;
+        cargaTexto.textContent = cargados < n
+          ? `Cargando fotogramas · ${cargados} / ${n}`
+          : (fallos ? `${fallos} fotogramas no cargaron` : `${n} fotogramas listos`);
+        if (cargados === n) carga.classList.add('hecho');
+      };
+      const trabajador = async () => {
+        while (orden.length) {
+          const i = orden.shift();
+          try {
+            const r = await fetch(ruta(i));
+            if (!r.ok) throw new Error(r.status);
+            blobs[i] = await r.blob();
+          } catch { fallos++; }
+          cargados++;
+          mostrarCarga();
+          pedir();
+        }
+      };
+
+      // ── Decodificación por ventana ─────────────────────────────────────────────
+      let actual = progreso(), objetivo = actual, indice = Math.round(actual * (n - 1));
+      const decodificar = async (i) => {
+        decodificando.add(i);
+        try {
+          const bmp = await createImageBitmap(blobs[i]);
+          if (Math.abs(i - indice) > VENTANA + 6) bmp.close(); else mapas.set(i, bmp);
+        } catch (e) { console.warn('No se pudo decodificar el fotograma', i, e); }
+        finally { decodificando.delete(i); pedir(); }
+      };
+      const asegurarVentana = (c) => {
+        for (let d = 0; d <= VENTANA; d++) {
+          for (const i of d ? [c + d, c - d] : [c]) {        // primero hacia delante
+            if (decodificando.size >= 3) return;
+            if (i >= 0 && i < n && blobs[i] && !mapas.has(i) && !decodificando.has(i)) decodificar(i);
+          }
+        }
+      };
+      const expulsar = (c) => {
+        for (const [i, bmp] of mapas) if (Math.abs(i - c) > VENTANA + 6) { bmp.close(); mapas.delete(i); }
+      };
+      const masCercano = (c) => {
+        if (mapas.has(c)) return c;
+        for (let d = 1; d < n; d++) {
+          if (mapas.has(c - d)) return c - d;
+          if (mapas.has(c + d)) return c + d;
+        }
+        return -1;
+      };
+
+      // ── Pintado cover-fit ──────────────────────────────────────────────────────
+      let dibujado = -1;
+      const pintar = (i) => {
+        const bmp = mapas.get(i), cw = canvas.width, ch = canvas.height;
+        const s = Math.max(cw / bmp.width, ch / bmp.height);
+        const w = bmp.width * s, h = bmp.height * s;
+        ctx.drawImage(bmp, (cw - w) / 2, (ch - h) / 2, w, h);
+        if (dibujado < 0 && !canvas.classList.contains('listo')) canvas.classList.add('listo');
+        dibujado = i;
+      };
+
+      // ── Capas que siguen al progreso suavizado ─────────────────────────────────
+      const F = 0.05;                                          // duración de cada fundido
+      const actualizarCapas = (p) => {
+        for (const c of capitulos) {
+          const entra = c.desde <= 0 ? 1 : suave((p - (c.desde - F)) / F);
+          const sale = c.hasta >= 1 ? 1 : suave(((c.hasta + F) - p) / F);
+          const o = Math.min(entra, sale);
+          if (Math.abs(o - c.o) < 0.002) continue;
+          c.o = o;
+          const y = (p < c.desde ? 1 : -1) * (1 - o) * 14;      // sube al entrar, sigue subiendo al salir
+          c.el.style.opacity = o.toFixed(3);
+          c.el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+          c.el.style.visibility = o === 0 ? 'hidden' : 'visible';
+        }
+        regla.style.transform = `scaleX(${p.toFixed(4)})`;
+        pista.style.opacity = String(1 - suave(p / 0.03));
+        // Aumento del fractal: la escala del vídeo cae de forma exponencial.
+        aumento.textContent = '×' + fmt.format(AUMENTO_FINAL ** (p * (n - 1) / n));
+      };
+
+      // ── Bucle: corre solo mientras haga falta ──────────────────────────────────
+      let enMarcha = false, ultimoT = 0, visible = true, sucio = true;
+      const tick = (t) => {
+        const dt = ultimoT ? Math.min(64, t - ultimoT) : 16;
+        ultimoT = t;
+        objetivo = progreso();
+        actual += (objetivo - actual) * (1 - Math.exp(-dt / SUAVIZADO_MS));
+        if (Math.abs(objetivo - actual) < 0.0002) actual = objetivo;
+        indice = Math.round(actual * (n - 1));
+
+        asegurarVentana(indice);
+        expulsar(indice);
+        const i = masCercano(indice);
+        if (i >= 0 && (i !== dibujado || sucio)) { pintar(i); sucio = false; }
+        actualizarCapas(actual);
+
+        const quieto = actual === objetivo && (i === indice || !blobs[indice]) && decodificando.size === 0;
+        if (!quieto && visible) requestAnimationFrame(tick);
+        else { enMarcha = false; ultimoT = 0; }
+      };
+      function pedir() {
+        if (enMarcha || !visible) return;
+        enMarcha = true;
+        requestAnimationFrame(tick);
+      }
+
+      medir();
+      addEventListener('scroll', pedir, { passive: true });
+      new ResizeObserver(() => { medir(); sucio = true; pedir(); }).observe(document.body);
+      new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) pedir(); })
+        .observe(escena);
+
+      mostrarCarga();
+      actualizarCapas(actual);
+      await Promise.all(Array.from({ length: 6 }, trabajador));
+    }
+  </script>
+</body>
+</html>
